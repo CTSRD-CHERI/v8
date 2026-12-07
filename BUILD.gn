@@ -14,6 +14,7 @@ import("//build/config/sanitizers/sanitizers.gni")
 import("//build_overrides/build.gni")
 import("//third_party/icu/config.gni")
 
+import("gni/snapshot_remote.gni")
 import("gni/snapshot_toolchain.gni")
 import("gni/v8.gni")
 
@@ -505,15 +506,6 @@ declare_args() {
   qemu_user_bin = ""
   qemu_user_dylibs = ""
 
-  # If snapshot_remote_host is defined, run mksnapshot on a remote runner
-  # using SSH.
-  # The format of a valid input to snapshot_remote_host is "username@host".
-  # snapshot_remote_port is the SSH port and snapshot_remote_sshkey is the
-  # path to the SSH key file.
-  snapshot_remote_host = ""
-  snapshot_remote_port = ""
-  snapshot_remote_sshkey = ""
-  snapshot_remote_dir = ""
 }
 
 # Derived defaults.
