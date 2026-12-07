@@ -2332,11 +2332,16 @@ CodeGenerator::CodeGenResult CodeGenerator::AssembleArchInstruction(
     case kArm64PokeCArgument:
       StoreCArgument(masm(), i, MemOperand(csp, i.InputInt32(1)));
       break;
-    case kArm64TailCallPokeCArgument:
-      StoreCArgument(masm(), i,
-                     MemOperand(fp, StandardFrameConstants::kFixedFrameSizeAboveFp +
-                                        i.InputInt32(1)));
+    case kArm64TailCallPokeCArgument: {
+      // AssemblePrepareTailCall() made fp point at the caller's frame, so
+      // address these C-argument slots via sp, as SlotToMemOperand does.
+      const int from_sp = StandardFrameConstants::kFixedFrameSizeAboveFp +
+                          i.InputInt32(1) +
+                          frame_access_state()->GetSPToFPOffset();
+      DCHECK_GE(from_sp, 0);
+      StoreCArgument(masm(), i, MemOperand(csp, from_sp));
       break;
+    }
     case kArm64Peek: {
       int reverse_slot = i.InputInt32(0);
       int offset =
