@@ -4780,7 +4780,13 @@ void Builtins::Generate_DoubleToI(MacroAssembler* masm) {
   const int kArgumentOffset = 2 * kSystemPointerSize;
 #endif
 
+#if V8_TARGET_CHERI
+  // Save the full capability so the CHERI tag survives the leaf. This also
+  // provides the 16-byte alignment that the scratch1 push used to provide.
+  __ Push(result.C());
+#else
   __ Push(result, scratch1);  // scratch1 is also pushed to preserve alignment.
+#endif
   __ Peek(double_scratch, kArgumentOffset);
 
   // Try to convert with a FPU convert instruction.  This handles all
@@ -4828,7 +4834,11 @@ void Builtins::Generate_DoubleToI(MacroAssembler* masm) {
 
   __ Bind(&done);
   __ Poke(result, kArgumentOffset);
+#if V8_TARGET_CHERI
+  __ Pop(result.C());
+#else
   __ Pop(scratch1, result);
+#endif
   __ Ret();
 }
 
