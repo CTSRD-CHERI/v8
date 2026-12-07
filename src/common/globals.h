@@ -204,6 +204,12 @@ namespace internal {
 // crbug.com/1486275); to be more robust towards future CF reports we'll
 // use an even lower limit.
 #define V8_DEFAULT_STACK_SIZE_KB 960
+#elif defined(__CHERI_PURE_CAPABILITY__)
+// On purecap every pointer is a 128-bit capability, so a large outgoing
+// argument vector (e.g. a call with tens of thousands of arguments) consumes
+// roughly twice the stack of a flat architecture. Give V8 a larger budget so
+// such calls do not spuriously overflow the default stack.
+#define V8_DEFAULT_STACK_SIZE_KB 1200
 #else
 // Slightly less than 1MB, since Windows' default stack size for
 // the main execution thread is 1MB.
@@ -232,9 +238,15 @@ constexpr int kStackSpaceRequiredForCompilation = 40;
 constexpr int kStackLimitSlackForDeoptimizationInBytes = 256;
 
 // Sanity-check, assuming that we aim for a real OS stack size of at least 1MB.
+#ifdef __CHERI_PURE_CAPABILITY__
+static_assert(V8_DEFAULT_STACK_SIZE_KB * KB +
+                  kStackLimitSlackForDeoptimizationInBytes <=
+              2 * MB);
+#else
 static_assert(V8_DEFAULT_STACK_SIZE_KB * KB +
                   kStackLimitSlackForDeoptimizationInBytes <=
               MB);
+#endif
 
 // The V8_ENABLE_NEAR_CODE_RANGE_BOOL enables logic that tries to allocate
 // code range within a pc-relative call/jump proximity from embedded builtins.
