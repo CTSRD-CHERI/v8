@@ -269,12 +269,9 @@ Address Code::InstructionEnd(Isolate* isolate, Address pc) const {
 
 int Code::GetOffsetFromInstructionStart(Isolate* isolate, Address pc) const {
 #if defined(__CHERI_PURE_CAPABILITY__) && defined(__aarch64__)
-  // NOTE(zyj20): Take into account that the LSB of sealed PCC is set.
-  // The resulting capability could be invalid but it won't be
-  // used as a pointer anyways.
-  // The instruction start may carry the same C64 bit, so clear it on both
-  // sides; otherwise the first instruction reports an offset of -1.
-  const Address offset = (pc & ~1) - (InstructionStart(isolate, pc) & ~1);
+  const ptraddr_t offset =
+      (static_cast<ptraddr_t>(pc) & ~ptraddr_t{1}) -
+      (static_cast<ptraddr_t>(InstructionStart(isolate, pc)) & ~ptraddr_t{1});
 #else
   const Address offset = pc - InstructionStart(isolate, pc);
 #endif
@@ -819,6 +816,17 @@ DEF_GETTER(Code, instruction_start, Address) {
   }
   return ReadField<Address>(kInstructionStartOffset);
 #endif
+}
+
+Address Code::callable_entry() const {
+  Address entry = instruction_start();
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  if (!V8_CHERI_SEALED(entry)) entry |= 1;
+  DCHECK(V8_CHERI_TAG_GET(entry));
+  DCHECK(V8_CHERI_IS_EXECUTABLE(entry));
+  DCHECK_EQ(V8_CHERI_ADDR_GET(entry) & 3, 1);
+#endif
+  return entry;
 }
 
 void Code::set_instruction_start(IsolateForSandbox isolate, Address value) {

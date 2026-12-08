@@ -2469,21 +2469,33 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
                           Address handler_fp, int num_frames_above_handler) {
     // Store information to be consumed by the CEntry.
     thread_local_top()->pending_handler_context_ = context;
-#if defined(__CHERI_PURE_CAPABILITY__) && defined(V8_TARGET_ARCH_ARM64)
-    if (V8_CHERI_SEALED(instruction_start)) {
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+    Address entry;
+    if (!V8_CHERI_SEALED(instruction_start)) {
+      entry = (instruction_start + handler_offset) | 1;
+    } else {
       // Ensure the tag wasn't invalidated for some reason.
       CHECK(V8_CHERI_TAG_GET(instruction_start));
-      DCHECK(V8_CHERI_INBOUNDS(
-          V8_CHERI_PCC,
-          V8_CHERI_ADDR_GET(reinterpret_cast<void*>(instruction_start))));
-      instruction_start = reinterpret_cast<Address>(V8_CHERI_ADDR_SET(
-          V8_CHERI_PCC, static_cast<ptraddr_t>(instruction_start)));
-      thread_local_top()->pending_handler_entrypoint_ =
-          V8_CHERI_TO_SENTRY((instruction_start + handler_offset) | 1);
-    } else {
-      thread_local_top()->pending_handler_entrypoint_ =
-          (instruction_start + handler_offset) | 1;
+      entry = instruction_start;
+      if (handler_offset != 0) {
+        // Interior handlers in an embedded builtin use that blob's unsealed
+        // executable mapping to derive the target before sealing it again.
+        EmbeddedData blob =
+            EmbeddedData::FromBlobForPc(this, instruction_start);
+        CHECK(blob.IsInCodeRange(instruction_start));
+        Address owner = reinterpret_cast<Address>(blob.code_nonsentry());
+        const ptraddr_t start =
+            V8_CHERI_ADDR_GET(instruction_start) & ~ptraddr_t{1};
+        const ptraddr_t offset =
+            start - V8_CHERI_ADDR_GET(owner) + handler_offset;
+        DCHECK_LT(offset, blob.code_size());
+        entry = V8_CHERI_TO_SENTRY((owner + offset) | 1);
+      }
     }
+    DCHECK(V8_CHERI_TAG_GET(entry));
+    DCHECK(V8_CHERI_IS_EXECUTABLE(entry));
+    DCHECK_EQ(V8_CHERI_ADDR_GET(entry) & 3, 1);
+    thread_local_top()->pending_handler_entrypoint_ = entry;
 #else   // !(__CHERI_PURE_CAPABILITY__ && V8_TARGET_ARCH_ARM64)
     thread_local_top()->pending_handler_entrypoint_ =
         instruction_start + handler_offset;
@@ -2619,14 +2631,8 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
 
         // Jump directly to the optimized frames return, to immediately fall
         // into the deoptimizer.
-#ifdef __CHERI_PURE_CAPABILITY__
         const int offset =
-            static_cast<int>((frame->pc() & ~1) - code->instruction_start());
-        DCHECK(IsAligned(offset, kInt32Size));
-#else
-        const int offset =
-            static_cast<int>(frame->pc() - code->instruction_start());
-#endif
+            code->GetOffsetFromInstructionStart(this, frame->pc());
 
         // Compute the stack pointer from the frame pointer. This ensures that
         // argument slots on the stack are dropped as returning would.
@@ -2692,13 +2698,9 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
         Tagged<Code> code = frame->LookupCode();
         HandlerTable table(code);
         Address instruction_start = code->instruction_start();
-#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
         // Account for the C64 bit.
         int return_offset =
-            static_cast<int>(frame->pc() - 1 - instruction_start);
-#else
-        int return_offset = static_cast<int>(frame->pc() - instruction_start);
-#endif
+            code->GetOffsetFromInstructionStart(this, frame->pc());
         int handler_offset = table.LookupReturn(return_offset);
         DCHECK_NE(-1, handler_offset);
         // Compute the stack pointer from the frame pointer. This ensures that
@@ -2781,7 +2783,7 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
           // If the target code is lazy deoptimized, we jump to the original
           // return address, but we make a note that we are throwing, so
           // that the deoptimizer can do the right thing.
-          offset = static_cast<int>(frame->pc() - code->instruction_start());
+          offset = code->GetOffsetFromInstructionStart(this, frame->pc());
           set_deoptimizer_lazy_throw(true);
         }
 
@@ -4126,6 +4128,9 @@ void Isolate::SwitchStacks(wasm::StackMemory* from, wasm::StackMemory* to,
 
   from->jmpbuf()->state = new_state_of_old_stack;
   if constexpr (new_state_of_old_stack != wasm::JumpBuffer::Retired) {
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+    DCHECK(V8_CHERI_IS_CODE_ENTRY(pc));
+#endif
     from->jmpbuf()->sp = sp;
     from->jmpbuf()->fp = fp;
     from->jmpbuf()->pc = pc;

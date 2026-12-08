@@ -38,6 +38,12 @@
 #define V8_CHERI_IS_EXECUTABLE(cap) \
   (V8_CHERI_PERMS(cap) & __CHERI_CAP_PERMISSION_PERMIT_EXECUTE__)
 
+// Is the capability a callable code entry: tagged, executable, and a
+// C64-selected instruction address?
+#define V8_CHERI_IS_CODE_ENTRY(cap)                        \
+  (V8_CHERI_TAG_GET(cap) && V8_CHERI_IS_EXECUTABLE(cap) && \
+   ((V8_CHERI_ADDR_GET(cap) & 3) == 1))
+
 // Get the top of a capability
 #define V8_CHERI_TOP_GET(cap)                        \
   __extension__({                                    \

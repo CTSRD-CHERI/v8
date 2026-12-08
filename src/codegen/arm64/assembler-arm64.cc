@@ -717,7 +717,16 @@ void Assembler::bind(Label* label) {
       // Internal references do not get patched to an instruction but directly
       // to an address.
       internal_reference_positions_.push_back(linkoffset);
-      memcpy(link, &pc_, kSystemPointerSize);
+      Address target = reinterpret_cast<Address>(pc_);
+#if V8_TARGET_CHERI
+      DCHECK(link->following(2)->IsBrk());
+      if (link->following(2)->ImmException() ==
+          static_cast<int>(InternalReferenceKind::kCodeTarget)) {
+        DCHECK(IsAligned(pc_offset(), kInstrSize));
+        target |= 1;
+      }
+#endif
+      memcpy(link, &target, kSystemPointerSize);
     } else {
       link->SetImmPCOffsetTarget(zone(), options(),
                                  reinterpret_cast<Instruction*>(pc_));
@@ -4344,7 +4353,7 @@ void Assembler::dup(const VRegister& vd, const VRegister& vn, int vn_index) {
        Rd(vd));
 }
 
-void Assembler::dcptr(Label* label) {
+void Assembler::dcptr(Label* label, InternalReferenceKind kind) {
   BlockPoolsScope no_pool_inbetween(this);
   RecordRelocInfo(RelocInfo::INTERNAL_REFERENCE);
   if (label->is_bound()) {
@@ -4354,7 +4363,14 @@ void Assembler::dcptr(Label* label) {
     // In this case, label->pos() returns the offset of the label from the
     // start of the buffer.
     internal_reference_positions_.push_back(pc_offset());
-    dp(reinterpret_cast<uintptr_t>(buffer_start_ + label->pos()));
+    Address target = reinterpret_cast<Address>(buffer_start_ + label->pos());
+#if V8_TARGET_CHERI
+    if (kind == InternalReferenceKind::kCodeTarget) {
+      DCHECK(IsAligned(label->pos(), kInstrSize));
+      target |= 1;
+    }
+#endif
+    dp(target);
   } else {
     int offset = LinkAndGetBranchInstructionOffsetTo(label);
 
@@ -4369,10 +4385,8 @@ void Assembler::dcptr(Label* label) {
     brk(high16);
     brk(low16);
 #if V8_TARGET_CHERI
-    // Generate two extra instructions in order to account for capabilities
-    // being 16 bytes long on CHERI. If we don't do this, we will accidentally
-    // overwrite the instructions that might come after this.
-    brk(0x0);
+    // Pad to capability width. The third BRK records the reference kind.
+    brk(static_cast<int>(kind));
     brk(0x0);
 #endif
   }
@@ -5196,6 +5210,9 @@ void Assembler::GrowBuffer() {
   uint8_t* new_start = new_buffer->start();
 
   // Copy the data.
+#ifdef __CHERI_PURE_CAPABILITY__
+  const ptraddr_t old_start_address = V8_CHERI_ADDR_GET(buffer_start_);
+#endif
   intptr_t pc_delta = new_start - buffer_start_;
   intptr_t rc_delta = (new_start + new_size) - (buffer_start_ + old_size);
   size_t reloc_size = (buffer_start_ + old_size) - reloc_info_writer.pos();
@@ -5238,10 +5255,17 @@ void Assembler::GrowBuffer() {
 
   // Relocate internal references.
   for (auto pos : internal_reference_positions_) {
-    Address address = reinterpret_cast<intptr_t>(buffer_start_) + pos;
-    intptr_t internal_ref = ReadUnalignedValue<intptr_t>(address);
+    Address address = reinterpret_cast<Address>(buffer_start_ + pos);
+    Address internal_ref = ReadUnalignedValue<Address>(address);
+#ifdef __CHERI_PURE_CAPABILITY__
+    // Rebase the saved target, including its mode bit, on the new allocation.
+    const ptraddr_t offset =
+        V8_CHERI_ADDR_GET(internal_ref) - old_start_address;
+    internal_ref = reinterpret_cast<Address>(buffer_start_ + offset);
+#else
     internal_ref += pc_delta;
-    WriteUnalignedValue<intptr_t>(address, internal_ref);
+#endif
+    WriteUnalignedValue<Address>(address, internal_ref);
   }
 
   // Pending relocation entries are also relative, no need to relocate.

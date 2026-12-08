@@ -1742,10 +1742,10 @@ TEST_F(AssemblerArm64Test, adr_far) {
   // registers.
   __ Mov(c2, csp);
 
+  // The forward fixups need a scratch register distinct from the result.
   __ Bind(&test_near);
-  __ Adr(c10, &near_forward, MacroAssembler::kAdrFar);
-  __ PrepareC64Jump(c10);
-  __ Br(c10);
+  __ AdrCodeTarget(c16, &near_forward, MacroAssembler::kAdrFar);
+  __ br(c16);
   __ B(&fail);
   __ Bind(&near_backward, BranchTargetIdentifier::kBtiJump);
   __ Orr(x0, x0, 1 << 1);
@@ -1753,14 +1753,12 @@ TEST_F(AssemblerArm64Test, adr_far) {
 
   __ Bind(&near_forward, BranchTargetIdentifier::kBtiJump);
   __ Orr(x0, x0, 1 << 0);
-  __ Adr(c10, &near_backward, MacroAssembler::kAdrFar);
-  __ PrepareC64Jump(c10);
+  __ AdrCodeTarget(c10, &near_backward, MacroAssembler::kAdrFar);
   __ Br(c10);
 
   __ Bind(&test_far);
-  __ Adr(c10, &far_forward, MacroAssembler::kAdrFar);
-  __ PrepareC64Jump(c10);
-  __ Br(c10);
+  __ AdrCodeTarget(c16, &far_forward, MacroAssembler::kAdrFar);
+  __ br(c16);
   __ B(&fail);
   __ Bind(&far_backward, BranchTargetIdentifier::kBtiJump);
   __ Orr(x0, x0, 1 << 3);
@@ -1778,8 +1776,7 @@ TEST_F(AssemblerArm64Test, adr_far) {
 
   __ Bind(&far_forward, BranchTargetIdentifier::kBtiJump);
   __ Orr(x0, x0, 1 << 2);
-  __ Adr(c10, &far_backward, MacroAssembler::kAdrFar);
-  __ PrepareC64Jump(c10);
+  __ AdrCodeTarget(c10, &far_backward, MacroAssembler::kAdrFar);
   __ Br(c10);
 
   __ B(&done);

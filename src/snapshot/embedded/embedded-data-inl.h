@@ -11,22 +11,22 @@
 namespace v8 {
 namespace internal {
 
-Address EmbeddedData::InstructionStartOf(Builtin builtin) const {
+const uint8_t* EmbeddedData::RawInstructionStartOf(Builtin builtin) const {
   DCHECK(Builtins::IsBuiltinId(builtin));
   const struct LayoutDescription& desc = LayoutDescription(builtin);
-  const uint8_t* raw_code = RawCode();
+  return RawCode() + desc.instruction_offset;
+}
+
+Address EmbeddedData::InstructionStartOf(Builtin builtin) const {
+  const uint8_t* raw_start = RawInstructionStartOf(builtin);
 #if defined(__CHERI_PURE_CAPABILITY__) && defined(__aarch64__)
   const uint8_t* result = reinterpret_cast<const uint8_t*>(
       V8_CHERI_SEALED(code_)
-          ? V8_CHERI_TO_SENTRY(
-                reinterpret_cast<Address>(raw_code + desc.instruction_offset) |
-                1)
-          : reinterpret_cast<Address>(raw_code + desc.instruction_offset));
+          ? V8_CHERI_TO_SENTRY(reinterpret_cast<Address>(raw_start) | 1)
+          : reinterpret_cast<Address>(raw_start));
 #else
   const uint8_t* result =
-      V8_CHERI_SEALED(code_)
-          ? V8_CHERI_TO_SENTRY(raw_code + desc.instruction_offset)
-          : raw_code + desc.instruction_offset;
+      V8_CHERI_SEALED(code_) ? V8_CHERI_TO_SENTRY(raw_start) : raw_start;
 #endif
   DCHECK_IMPLIES(V8_CHERI_PURECAP_BOOL, V8_CHERI_TAG_GET(result));
   DCHECK_LT(result, code_ + code_size_);

@@ -17,6 +17,7 @@
 #include "src/execution/simulator.h"
 #include "src/heap/factory.h"
 #include "test/common/assembler-tester.h"
+#include "test/common/flag-utils.h"
 #include "test/unittests/assembler/test-utils-arm64.h"
 #include "test/unittests/test-utils.h"
 
@@ -1277,6 +1278,163 @@ TEST_F(CheriAssemblerArm64Test, csel_macro_selects_whole_capabilities) {
 // ---------------------------------------------------------------------------
 // C64 / sentry handling.
 // ---------------------------------------------------------------------------
+
+TEST_F(CheriAssemblerArm64Test, adr_code_target_survives_buffer_growth) {
+  Isolate* isolate = i_isolate();
+  HandleScope handle_scope(isolate);
+  MacroAssembler masm(isolate, CodeObjectRequired::kYes);
+  Handle<Code> code;
+  RegisterDump core;
+
+  Label target, data;
+  const int initial_size = masm.buffer_size();
+  START();
+  __ AdrCodeTarget(c18, &target);
+  __ Br(c18);
+  for (int i = 0; i < initial_size / kInstrSize; ++i) __ nop();
+  CHECK_GT(masm.buffer_size(), initial_size);
+  __ Align(kSystemPointerSize);
+  __ Bind(&data);
+  __ dd(0x12345678);
+  __ BindJumpTarget(&target);
+  __ Adr(c19, &target);
+  __ Adr(c20, &data);
+  __ Ldr(w0, MemOperand(c20));
+  END();
+  RUN();
+
+  CHECK_EQ(1u, C_TAG(c18));
+  CHECK_EQ(0u, C_SEALED(c18));
+  CHECK_EQ(C_ADDR(c19) + 1, C_ADDR(c18));
+  CHECK_EQ(C_BASE(c19), C_BASE(c18));
+  CHECK_EQ(C_LEN(c19), C_LEN(c18));
+  CHECK_EQ(C_PERM(c19), C_PERM(c18));
+  CHECK_EQ(0u, C_ADDR(c20) % kSystemPointerSize);
+  CHECK_EQ(0x12345678u, X64(x0));
+
+  const Address start = code->instruction_start();
+  const Address entry = code->callable_entry();
+  CHECK_EQ(V8_CHERI_ADDR_GET(start) + 1, V8_CHERI_ADDR_GET(entry));
+  CHECK(V8_CHERI_TAG_GET(entry));
+  CHECK(V8_CHERI_IS_EXECUTABLE(entry));
+  CHECK_EQ(0, code->GetOffsetFromInstructionStart(isolate, entry));
+}
+
+TEST_F(CheriAssemblerArm64Test, code_target_references_survive_buffer_growth) {
+  Isolate* isolate = i_isolate();
+  HandleScope handle_scope(isolate);
+  MacroAssembler masm(isolate, CodeObjectRequired::kYes);
+  Handle<Code> code;
+  RegisterDump core;
+
+  Label backward, forward, dispatch, table, done;
+  const ptraddr_t initial_buffer = V8_CHERI_ADDR_GET(masm.buffer_start());
+  const int initial_size = masm.buffer_size();
+  constexpr auto kCodeTarget = Assembler::InternalReferenceKind::kCodeTarget;
+
+  START();
+  __ B(&dispatch);
+  __ BindJumpTarget(&backward);
+  __ Mov(x0, 42);
+  __ B(&done);
+  __ Bind(&dispatch);
+  __ Adr(c18, &table);
+  __ Ldp(c19, c20, MemOperand(c18));
+  __ Ldr(c23, MemOperand(c18, 2 * kSystemPointerSize));
+  __ Br(c20);
+
+  __ Align(kSystemPointerSize);
+  __ Bind(&table);
+  __ dcptr(&backward, kCodeTarget);
+  __ dcptr(&forward, kCodeTarget);
+  __ dcptr(&backward);
+  for (int i = 0; i < initial_size / kInstrSize; ++i) __ nop();
+  __ BindJumpTarget(&forward);
+  __ Br(c19);
+  __ Bind(&done);
+  __ Adr(c21, &backward);
+  __ Adr(c22, &forward);
+
+  const uint8_t* buffer = masm.buffer_start();
+  CHECK_NE(initial_buffer, V8_CHERI_ADDR_GET(buffer));
+  const auto* entries = reinterpret_cast<const Address*>(buffer + table.pos());
+  for (int i = 0; i < 3; ++i) {
+    CHECK(V8_CHERI_TAG_GET(entries[i]));
+    CHECK_EQ(V8_CHERI_BASE_GET(buffer), V8_CHERI_BASE_GET(entries[i]));
+  }
+  END();
+  RUN();
+
+  CHECK_EQ(42u, X64(x0));
+  CHECK_EQ(1u, C_TAG(c19));
+  CHECK_EQ(1u, C_TAG(c20));
+  CHECK_CAP_AGAINST(C_CAP(c21) | 1, c19);
+  CHECK_CAP_AGAINST(C_CAP(c22) | 1, c20);
+  CHECK_CAP_SAME(c21, c23);
+}
+
+TEST_F(CheriAssemblerArm64Test, derive_code_target_from_bounded_authority) {
+  SETUP();
+  Label body, returned, done;
+  constexpr int kBodySize = 4 * kInstrSize;
+  constexpr int kLastInstructionOffset = kBodySize - kInstrSize;
+
+  START();
+  __ Mov(c22, lr);
+  __ Adr(c18, &body);
+  __ Scbnds(c18, c18, Operand(kBodySize));
+  __ Mov(x8, kLastInstructionOffset);
+  __ Cmp(x8, x8);
+  __ Mrs(x24, NZCV);
+  __ DeriveCodeTarget(c20, c18, x8, x8);
+  __ Mrs(x25, NZCV);
+  __ Mov(x8, -kLastInstructionOffset);
+  __ Mov(c21, c20);
+  __ DeriveCodeTarget(c21, c21, x8, x9,
+                      MacroAssembler::CodeTargetKind::kSentry);
+  __ Mrs(x26, NZCV);
+  __ Call(c21);
+  __ AdrCodeTarget(lr, &returned);
+  __ Ret(c20);
+  __ Bind(&returned);
+  __ Mov(lr, c22);
+
+  {
+    // A sealed base must produce an untagged target even within PCC bounds.
+#ifdef V8_ENABLE_DEBUG_CODE
+    FlagScope<bool> debug_code(&v8_flags.debug_code, false);
+#endif
+    __ DeriveCodeTarget(c23, c21, xzr, x9);
+  }
+  __ B(&done);
+
+  __ Align(kBodySize);
+  __ BindCallTarget(&body);
+  __ movz(x0, 42);
+  __ ret(lr);
+  while (__ pc_offset() < body.pos() + kLastInstructionOffset) __ nop();
+  __ ret(lr);
+  DCHECK_EQ(body.pos() + kBodySize, __ pc_offset());
+  __ Bind(&done);
+  END();
+  RUN();
+
+  CHECK_EQ(42u, X64(x0));
+  CHECK_EQ(X64(x24), X64(x25));
+  CHECK_EQ(X64(x24), X64(x26));
+  CHECK_EQ(1u, C_TAG(c18));
+  CHECK_EQ(C_BASE(c18), C_ADDR(c18));
+  CHECK_EQ(kBodySize, C_LEN(c18));
+  CHECK_EQ(1u, C_TAG(c20));
+  CHECK_EQ(C_ADDR(c18) + kLastInstructionOffset + 1, C_ADDR(c20));
+  CHECK_EQ(C_BASE(c18), C_BASE(c20));
+  CHECK_EQ(C_LEN(c18), C_LEN(c20));
+  CHECK_EQ(C_PERM(c18), C_PERM(c20));
+  CHECK_EQ(0u, C_SEALED(c20));
+  CHECK_CAP_AGAINST(V8_CHERI_TO_SENTRY(C_CAP(c18) | 1), c21);
+  CHECK_EQ(Cheri::kSealFormRb, C_TYPE(c21));
+  CHECK_EQ(0u, C_TAG(c23));
+}
 
 // PrepareC64Jump() sets bit 0 without disturbing the tag: ORR on a C register
 // has no capability encoding, so it must go through an X register and SCVALUE.

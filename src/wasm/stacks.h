@@ -31,6 +31,7 @@ class StackMemory;
 struct JumpBuffer {
   Address sp;
   Address fp;
+  // Capability used to start or resume this stack. On Morello it selects C64.
   Address pc;
   void* stack_limit;
   StackMemory* parent = nullptr;

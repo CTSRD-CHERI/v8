@@ -144,6 +144,7 @@ class EmbeddedData final {
     data_ = nullptr;
   }
 
+  inline const uint8_t* RawInstructionStartOf(Builtin builtin) const;
   inline Address InstructionStartOf(Builtin builtin) const;
   inline Address InstructionEndOf(Builtin builtin) const;
   inline uint32_t InstructionSizeOf(Builtin builtin) const;

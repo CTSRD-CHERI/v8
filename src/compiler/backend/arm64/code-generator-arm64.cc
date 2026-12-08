@@ -953,10 +953,9 @@ void CodeGenerator::AssembleCodeStartRegisterCheck() {
   UseScratchRegisterScope temps(masm());
   Register scratch = temps.AcquireC();
   __ ComputeCodeStartAddress(scratch);
-  __ PrepareC64Jump(scratch);
-  __ PrepareC64Jump(kJavaScriptCallCodeStartRegister);
 #if V8_TARGET_CHERI
-  __ Cmp(scratch, kJavaScriptCallCodeStartRegister);
+  __ Eor(scratch.X(), scratch.X(), kJavaScriptCallCodeStartRegister.X());
+  __ Tst(scratch.X(), ~uint64_t{1});
 #else
   __ cmp(scratch, kJavaScriptCallCodeStartRegister);
 #endif
@@ -4577,13 +4576,13 @@ void CodeGenerator::AssembleArchTableSwitch(Instruction* instr) {
   Label* const jump_table = AddJumpTable(cases);
   Register addr = scope.AcquireC();
   __ Adr(addr, jump_table, MacroAssembler::kAdrFar);
-  Register offset = scope.AcquireX();
-  // Load the 32-bit offset.
-  __ Ldrsw(offset, MemOperand(addr, input, LSL, 2));
-  // The offset is relative to the address of 'jump_table', so add 'offset'
-  // to 'addr' to reconstruct the absolute address.
-  __ Add(addr, addr, offset);
-  __ PrepareC64Jump(addr);
+  {
+    UseScratchRegisterScope offset_scope(masm());
+    Register offset = offset_scope.AcquireX();
+    // Entries are signed 32-bit displacements from the aligned table base.
+    __ Ldrsw(offset, MemOperand(addr, input, LSL, 2));
+    __ DeriveCodeTarget(addr, addr, offset, offset);
+  }
   __ Br(addr);
 }
 

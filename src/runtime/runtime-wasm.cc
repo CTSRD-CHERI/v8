@@ -2687,7 +2687,7 @@ RUNTIME_FUNCTION(Runtime_WasmAllocateContinuation) {
   wasm::StackEntryWrapperCacheKey key{sig};
   std::shared_ptr<wasm::WasmWrapperHandle> wrapper =
       wasm::GetWasmStackEntryWrapperCache()->GetCompiled(isolate, key);
-  stack->jmpbuf()->pc = wrapper->code()->instruction_start();
+  stack->jmpbuf()->pc = wrapper->code()->callable_entry();
   trusted_instance_data->native_module()->RegisterStackEntryWrapper(
       std::move(wrapper));
   stack->set_func_ref(*func_ref);

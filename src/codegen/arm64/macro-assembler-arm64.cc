@@ -4,6 +4,7 @@
 
 #if V8_TARGET_ARCH_ARM64
 
+#include <bit>
 #include <optional>
 
 #include "src/base/bits.h"
@@ -1276,6 +1277,7 @@ void MacroAssembler::Adr(const Register& rd, Label* label, AdrHint hint) {
     }
   } else {
     UseScratchRegisterScope temps(this);
+    if (temps.Available()->IncludesAliasOf(rd)) temps.Exclude(rd);
     Register scratch = temps.AcquireX();
 
     InstructionAccurateScope scope(this,
@@ -1286,6 +1288,59 @@ void MacroAssembler::Adr(const Register& rd, Label* label, AdrHint hint) {
     }
     movz(scratch, 0);
   }
+}
+
+void MacroAssembler::AdrCodeTarget(const Register& rd, Label* label,
+                                   AdrHint hint) {
+  DCHECK(!rd.IsSP());
+  DCHECK_IMPLIES(V8_TARGET_CHERI_BOOL, rd.IsC());
+  DCHECK_IMPLIES(label->is_bound(), IsAligned(label->pos(), kInstrSize));
+  Adr(rd, label, hint);
+#if V8_TARGET_CHERI
+  Add(rd, rd, 1);
+#endif
+}
+
+void MacroAssembler::DeriveCodeTarget(const Register& rd, const Register& base,
+                                      const Register& byte_offset,
+                                      const Register& scratch,
+                                      CodeTargetKind kind) {
+  DCHECK(byte_offset.Is64Bits() && !byte_offset.IsSP());
+#if V8_TARGET_CHERI
+  DCHECK(rd.IsC() && !rd.IsSP() && !rd.IsZero());
+  DCHECK(base.IsC() && !base.IsSP() && !base.IsZero());
+  DCHECK(scratch.Is64Bits() && !scratch.IsSP() && !scratch.IsZero());
+  DCHECK(!AreAliased(scratch, rd));
+  DCHECK(!AreAliased(scratch, base));
+
+  Label invalid, valid;
+  if (v8_flags.debug_code) {
+    static_assert(kInstrSize == 4);
+    Tbnz(byte_offset, 0, &invalid);
+    Tbnz(byte_offset, 1, &invalid);
+    Tbnz(base.X(), 1, &invalid);
+  }
+
+  Add(scratch, base.X(), byte_offset);
+  Orr(scratch, scratch, 1);
+  Scvalue(rd, base, scratch);
+
+  if (v8_flags.debug_code) {
+    // SCVALUE clears the tag for a sealed base or an unrepresentable result.
+    Gctag(scratch, rd);
+    Tbz(scratch, 0, &invalid);
+    Gcperm(scratch, rd);
+    constexpr int kExecuteBit =
+        std::countr_zero(__CHERI_CAP_PERMISSION_PERMIT_EXECUTE__ + 0u);
+    Tbnz(scratch, kExecuteBit, &valid);
+    Bind(&invalid);
+    Trap();
+    Bind(&valid);
+  }
+  if (kind == CodeTargetKind::kSentry) Seal(rd, rd, Cheri::kSealFormRb);
+#else
+  Add(rd, base, byte_offset);
+#endif
 }
 
 void MacroAssembler::B(Label* label, BranchType type, Register reg, int bit) {
@@ -1463,7 +1518,6 @@ void MacroAssembler::Switch(Register scratch, Register value,
   B(&fallthrough, hs);
   Adr(table, &jump_table);
   Ldr(table, MemOperand(table, value, LSL, kSystemPointerSizeLog2));
-  PrepareC64Jump(table);
   Br(table);
   // Emit the jump table inline, under the assumption that it's not too big.
   // Make sure there are no veneer pool entries in the middle of the table.
@@ -1473,7 +1527,7 @@ void MacroAssembler::Switch(Register scratch, Register value,
   Align(kSystemPointerSize);
   bind(&jump_table);
   for (int i = 0; i < num_labels; ++i) {
-    dcptr(labels[i]);
+    dcptr(labels[i], InternalReferenceKind::kCodeTarget);
   }
   bind(&fallthrough);
 }

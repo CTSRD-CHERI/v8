@@ -2857,7 +2857,9 @@ class V8_EXPORT_PRIVATE Assembler : public AssemblerBase {
   void dc64(uint64_t data) { EmitData(&data, sizeof(data)); }
 
   // Emit an address in the instruction stream.
-  void dcptr(Label* label);
+  enum class InternalReferenceKind { kAddress, kCodeTarget };
+  void dcptr(Label* label,
+             InternalReferenceKind kind = InternalReferenceKind::kAddress);
 
   // SHA3 instructions
   // Bit Clear and exclusive-OR.

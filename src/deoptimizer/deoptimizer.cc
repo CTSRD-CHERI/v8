@@ -1089,8 +1089,7 @@ FrameDescription* Deoptimizer::DoComputeWasmLiftoffFrame(
                               : output_[frame_index - 1]->GetTop() -
                                     total_output_frame_size;
   output_frame->SetTop(top);
-  Address pc = static_cast<Address>(
-      DeoptPc(wasm_code->instruction_start(), liftoff_description->pc_offset));
+  Address pc = wasm_code->callable_entry(liftoff_description->pc_offset);
   // Sign the PC. Note that for the non-topmost frames the stack pointer at
   // which the PC is stored as the "caller pc" / return address depends on the
   // amount of parameter stack slots of the callee. To simplify the code, we
@@ -2223,7 +2222,7 @@ void Deoptimizer::DoComputeUnoptimizedFrame(TranslatedFrame* translated_frame,
     // Set the continuation for the topmost frame.
     Tagged<Code> continuation = builtins->code(Builtin::kNotifyDeoptimized);
     output_frame->SetContinuation(
-        static_cast<intptr_t>(continuation->instruction_start()));
+        static_cast<intptr_t>(continuation->callable_entry()));
   }
 }
 
@@ -2443,7 +2442,7 @@ void Deoptimizer::DoComputeConstructCreateStubFrame(
     Tagged<Code> continuation =
         isolate_->builtins()->code(Builtin::kNotifyDeoptimized);
     output_frame->SetContinuation(
-        static_cast<intptr_t>(continuation->instruction_start()));
+        static_cast<intptr_t>(continuation->callable_entry()));
   }
 }
 
@@ -2574,7 +2573,7 @@ void Deoptimizer::DoComputeConstructInvokeStubFrame(
     Tagged<Code> continuation =
         isolate_->builtins()->code(Builtin::kNotifyDeoptimized);
     output_frame->SetContinuation(
-        static_cast<intptr_t>(continuation->instruction_start()));
+        static_cast<intptr_t>(continuation->callable_entry()));
   }
 }
 
@@ -3038,7 +3037,7 @@ void Deoptimizer::DoComputeBuiltinContinuation(
   Tagged<Code> continuation =
       isolate()->builtins()->code(Builtin::kNotifyDeoptimized);
   output_frame->SetContinuation(
-      static_cast<intptr_t>(continuation->instruction_start()));
+      static_cast<intptr_t>(continuation->callable_entry()));
 }
 
 void Deoptimizer::MaterializeHeapObjects() {

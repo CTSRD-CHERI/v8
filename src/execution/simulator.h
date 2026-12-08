@@ -160,7 +160,7 @@ class GeneratedCode {
   }
 
   static GeneratedCode FromCode(Isolate* isolate, Tagged<Code> code) {
-    return FromAddress(isolate, code->instruction_start());
+    return FromAddress(isolate, code->callable_entry());
   }
 
 #ifdef USE_SIMULATOR

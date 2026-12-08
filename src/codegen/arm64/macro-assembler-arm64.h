@@ -1368,6 +1368,18 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
   };
   void Adr(const Register& rd, Label* label, AdrHint = kAdrNear);
 
+  // Materialize a register branch target for an instruction label.
+  void AdrCodeTarget(const Register& rd, Label* label, AdrHint = kAdrNear);
+
+  enum class CodeTargetKind { kUnsealed, kSentry };
+
+  // The unsealed executable base must cover the entire target instruction.
+  // The signed byte offset must be a multiple of kInstrSize. Scratch may alias
+  // the offset, and rd may alias the base. Preserves NZCV.
+  void DeriveCodeTarget(const Register& rd, const Register& base,
+                        const Register& byte_offset, const Register& scratch,
+                        CodeTargetKind kind = CodeTargetKind::kUnsealed);
+
   // Add/sub with carry macros.
   inline void Adc(const Register& rd, const Register& rn,
                   const Operand& operand);
