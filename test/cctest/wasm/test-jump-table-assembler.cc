@@ -147,10 +147,9 @@ void CompileJumpTableThunk(Address thunk, Address jump_target) {
     __ ldr_pcrel(scratch, kOffset);
     __ B(&after);
     DCHECK(IsAligned(reinterpret_cast<Address>(__ pc()), kSystemPointerSize));
-    __ dp(jump_target);
+    __ dp(CodeEntrypointFromInstructionStart(jump_target));
     __ Bind(&after);
   }
-  __ PrepareC64Jump(scratch);
 #else
   __ Mov(scratch, Immediate(jump_target, RelocInfo::NO_INFO));
 #endif  // __CHERI_PURE_CAPABILITY__

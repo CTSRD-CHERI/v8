@@ -1689,32 +1689,29 @@ TEST_F(AssemblerArm64Test, adr) {
   START();
   // CHERI: We don't need BTI on purecap builds, so we don't bother.
   __ Mov(x0, 0x0);        // Set to non-zero to indicate failure.
-  __ Adr(c1, &label_3);  // Set to zero to indicate success.
+  __ AdrCodeTarget(c1, &label_3);  // Set to zero to indicate success.
 
-  __ Adr(c2, &label_1);  // Multiple forward references to the same label.
-  __ Adr(c3, &label_1);
-  __ Adr(c4, &label_1);
+  __ AdrCodeTarget(c2, &label_1);  // Multiple forward references to the same label.
+  __ AdrCodeTarget(c3, &label_1);
+  __ AdrCodeTarget(c4, &label_1);
 
   __ Bind(&label_2, BranchTargetIdentifier::kBtiJump);
   __ Eor(x5, x2, Operand(x3));  // Ensure that x2,x3 and x4 are identical.
   __ Eor(x6, x2, Operand(x4));
   __ Orr(x0, x0, Operand(x5));
   __ Orr(x0, x0, Operand(x6));
-  __ PrepareC64Jump(c2);
   __ Br(c2);  // label_1, label_3
   __ Bind(&label_3, BranchTargetIdentifier::kBtiJump);
-  __ Adr(c2, &label_3);  // Self-reference (offset 0).
+  __ AdrCodeTarget(c2, &label_3);  // Self-reference (offset 0).
   __ Eor(c1, c1, Operand(x2));
-  __ Adr(c2, &label_4);  // Simple forward reference.
-  __ PrepareC64Jump(c2);
+  __ AdrCodeTarget(c2, &label_4);  // Simple forward reference.
   __ Br(c2);             // label_4
 
   __ Bind(&label_1, BranchTargetIdentifier::kBtiJump);
-  __ Adr(c2, &label_3);  // Multiple reverse references to the same label.
-  __ Adr(c3, &label_3);
-  __ Adr(c4, &label_3);
-  __ Adr(c5, &label_2);  // Simple reverse reference.
-  __ PrepareC64Jump(c5);
+  __ AdrCodeTarget(c2, &label_3);  // Multiple reverse references to the same label.
+  __ AdrCodeTarget(c3, &label_3);
+  __ AdrCodeTarget(c4, &label_3);
+  __ AdrCodeTarget(c5, &label_2);  // Simple reverse reference.
   __ Br(c5);             // label_2
   __ Bind(&label_4, BranchTargetIdentifier::kBtiJump);
 
@@ -1745,7 +1742,7 @@ TEST_F(AssemblerArm64Test, adr_far) {
   // The forward fixups need a scratch register distinct from the result.
   __ Bind(&test_near);
   __ AdrCodeTarget(c16, &near_forward, MacroAssembler::kAdrFar);
-  __ br(c16);
+  __ Br(c16);
   __ B(&fail);
   __ Bind(&near_backward, BranchTargetIdentifier::kBtiJump);
   __ Orr(x0, x0, 1 << 1);
@@ -1758,7 +1755,7 @@ TEST_F(AssemblerArm64Test, adr_far) {
 
   __ Bind(&test_far);
   __ AdrCodeTarget(c16, &far_forward, MacroAssembler::kAdrFar);
-  __ br(c16);
+  __ Br(c16);
   __ B(&fail);
   __ Bind(&far_backward, BranchTargetIdentifier::kBtiJump);
   __ Orr(x0, x0, 1 << 3);
@@ -1984,7 +1981,6 @@ TEST_F(AssemblerArm64Test, branch_to_reg) {
   __ Bind(&fn1);
   __ Mov(c0, lr);
   __ Mov(x1, 42);
-  __ PrepareC64Jump(c0);
   __ Br(c0);
 
   __ Bind(&after_fn1);
@@ -2026,25 +2022,23 @@ void AssemblerArm64Test::BtiHelper(Register ipreg) {
   UseScratchRegisterScope temps(&masm);
   temps.Exclude(ipreg);
 
-  __ Adr(c0, &jump_target);
-  __ PrepareC64Jump(c0);
+  __ AdrCodeTarget(c0, &jump_target);
   __ Br(c0);
   __ Nop();
 
   __ Bind(&jump_target, BranchTargetIdentifier::kBtiJump);
-  __ Adr(c0, &call_target);
+  __ AdrCodeTarget(c0, &call_target);
   __ Call(c0);
 
-  __ Adr(ipreg, &jump_call_target);
+  __ AdrCodeTarget(ipreg, &jump_call_target);
   __ Call(ipreg);
-  __ Adr(lr, &test_pacibsp);  // Make Ret return to test_pacibsp.
+  __ AdrCodeTarget(lr, &test_pacibsp);  // Make Ret return to test_pacibsp.
   __ Br(ipreg);
 
   __ Bind(&test_pacibsp, BranchTargetIdentifier::kNone);
-  __ Adr(ipreg, &pacibsp_target);
-  __ PrepareC64Jump(ipreg);
+  __ AdrCodeTarget(ipreg, &pacibsp_target);
   __ Call(ipreg);
-  __ Adr(lr, &done);  // Make Ret return to done label.
+  __ AdrCodeTarget(lr, &done);  // Make Ret return to done label.
   __ Br(ipreg);
 
   __ Bind(&call_target, BranchTargetIdentifier::kBtiCall);
@@ -2086,19 +2080,17 @@ TEST_F(AssemblerArm64Test, unguarded_bti_is_nop) {
 
   Label jump_to_c, call_to_j;
   __ Bind(&start);
-  __ Adr(c0, &none);
-  __ Adr(lr, &jump_to_c);
-  __ PrepareC64Jump(c0);
+  __ AdrCodeTarget(c0, &none);
+  __ AdrCodeTarget(lr, &jump_to_c);
   __ Br(c0);
 
   __ Bind(&jump_to_c);
-  __ Adr(c0, &c);
-  __ Adr(lr, &call_to_j);
-  __ PrepareC64Jump(c0);
+  __ AdrCodeTarget(c0, &c);
+  __ AdrCodeTarget(lr, &call_to_j);
   __ Br(c0);
 
   __ Bind(&call_to_j);
-  __ Adr(c0, &j);
+  __ AdrCodeTarget(c0, &j);
   __ Call(c0);
   END();
 
@@ -15277,8 +15269,7 @@ TEST_F(AssemblerArm64Test, blr_lr) {
   Label end;
 
   __ Mov(x0, 0x0);
-  __ Adr(lr, &target);
-  __ PrepareC64Jump(lr);
+  __ AdrCodeTarget(lr, &target);
 
   __ Call(lr);
   __ Mov(x0, 0xDEADBEEF);
@@ -17322,7 +17313,6 @@ TEST_F(AssemblerArm64Test, jump_tables_forward) {
 
     __ Adr(c10, &base);
     __ Ldr(c11, MemOperand(c10, index, LSL, kSystemPointerSizeLog2));
-    __ PrepareC64Jump(c11);
     __ Br(c11);
 #ifdef __CHERI_PURE_CAPABILITY__
     const size_t pc_off = __ pc_offset();
@@ -17332,7 +17322,7 @@ TEST_F(AssemblerArm64Test, jump_tables_forward) {
 #endif  // __CHERI_PURE_CAPABILITY__
     __ Bind(&base);
     for (int i = 0; i < kNumCases; ++i) {
-      __ dcptr(&labels[i]);
+      __ dcptr(&labels[i], MacroAssembler::InternalReferenceKind::kCodeTarget);
     }
   }
 
@@ -17400,7 +17390,6 @@ TEST_F(AssemblerArm64Test, jump_tables_backward) {
 
     __ Adr(c10, &base);
     __ Ldr(c11, MemOperand(c10, index, LSL, kSystemPointerSizeLog2));
-    __ PrepareC64Jump(c11);
     __ Br(c11);
 #ifdef __CHERI_PURE_CAPABILITY__
     const size_t pc_off = __ pc_offset();
@@ -17410,7 +17399,7 @@ TEST_F(AssemblerArm64Test, jump_tables_backward) {
 #endif  // __CHERI_PURE_CAPABILITY__
     __ Bind(&base);
     for (int i = 0; i < kNumCases; ++i) {
-      __ dcptr(&labels[i]);
+      __ dcptr(&labels[i], MacroAssembler::InternalReferenceKind::kCodeTarget);
     }
   }
 
@@ -17446,7 +17435,6 @@ TEST_F(AssemblerArm64Test, internal_reference_linked) {
 
     __ Adr(c10, &base);
     __ Ldr(c11, MemOperand(c10));
-    __ PrepareC64Jump(c11);
     __ Br(c11);
 #ifdef __CHERI_PURE_CAPABILITY__
     const size_t pc_off = __ pc_offset();
@@ -17455,7 +17443,7 @@ TEST_F(AssemblerArm64Test, internal_reference_linked) {
     DCHECK(IsAligned(reinterpret_cast<Address>(__ pc()), kSystemPointerSize));
 #endif  // __CHERI_PURE_CAPABILITY__
     __ Bind(&base);
-    __ dcptr(&done);
+    __ dcptr(&done, MacroAssembler::InternalReferenceKind::kCodeTarget);
   }
 
   // Dead code, just to extend the label chain.

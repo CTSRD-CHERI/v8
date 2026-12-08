@@ -261,10 +261,6 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
 
   inline void InitializeRootRegister();
 
-  void CheriSentryAdd(const Register& cd, const Register& cn,
-                      const Operand& operand);
-  void PrepareC64Jump(const Register& cd);
-
   void Mov(const Register& rd, const Operand& operand,
            DiscardMoveMode discard_mode = kDontDiscardForSameWReg);
   void Mov(const Register& rd, uint64_t imm);
@@ -989,6 +985,7 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
                      const Operand& operand);
   inline void Sigprot(Register sentinel_register, int imm9);
   inline void DebugAssertCapabilityIsTagged(const Register& cs);
+  inline void DebugAssertC64Entry(const Register& cs);
   inline void DebugAssertValidContext(const Register& cs);
   // End of CHERI methods
 
@@ -2654,7 +2651,6 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
                                        uint8_t* pc);
 
   void JumpHelper(int64_t offset, RelocInfo::Mode rmode, Condition cond = al);
-  void PrepareC64JumpHelper(const Register& cd, const Register& tempC);
 
   friend class wasm::JumpTableAssembler;
 
