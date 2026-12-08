@@ -2473,6 +2473,27 @@ Tagged<Object> Isolate::ReThrow(Tagged<Object> exception,
   return ReThrow(exception);
 }
 
+#ifdef V8_ENABLE_SPARKPLUG_PLUS
+// static
+Address Isolate::GetBaselineCallPc(Isolate* isolate) {
+  const Address entry = c_entry_fp(isolate->thread_local_top());
+  Address* pc_address =
+      reinterpret_cast<Address*>(entry + ExitFrameConstants::kCallerPCOffset);
+  const Address return_pc = StackFrame::ReadPC(pc_address);
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  Tagged<Code> code = isolate->heap()->FindCodeForInnerPointer(return_pc);
+  DCHECK_EQ(code->kind(), CodeKind::BASELINE);
+  const int return_offset =
+      code->GetOffsetFromInstructionStart(isolate, return_pc);
+  DCHECK_GE(return_offset, Assembler::kCallTargetAddressOffset);
+  return code->instruction_start() +
+         (return_offset - Assembler::kCallTargetAddressOffset);
+#else
+  return return_pc - Assembler::kCallTargetAddressOffset;
+#endif
+}
+#endif  // V8_ENABLE_SPARKPLUG_PLUS
+
 Tagged<Object> Isolate::UnwindAndFindHandler() {
   // TODO(v8:12676): Fix gcmole failures in this function.
   DisableGCMole no_gcmole;

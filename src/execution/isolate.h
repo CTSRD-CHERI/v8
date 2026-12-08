@@ -878,6 +878,11 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
     return &thread_local_top()->c_function_;
   }
 
+#ifdef V8_ENABLE_SPARKPLUG_PLUS
+  // Address of the baseline call instruction for the current exit frame.
+  static Address GetBaselineCallPc(Isolate* isolate);
+#endif  // V8_ENABLE_SPARKPLUG_PLUS
+
 #if defined(DEBUG) || defined(VERIFY_HEAP)
   // Count the number of active deserializers, so that the heap verifier knows
   // whether there is currently an active deserialization happening.
