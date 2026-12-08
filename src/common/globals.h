@@ -459,6 +459,25 @@ constexpr int kFPOnStackSize = kSystemPointerSize;
 #endif
 #endif
 
+// The aligned numeric address used for instruction identity and offsets.
+inline ptraddr_t InstructionAddress(Address pc) {
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  return static_cast<ptraddr_t>(pc) & ~ptraddr_t{1};
+#else
+  return static_cast<ptraddr_t>(pc);
+#endif
+}
+
+// Form a callable entry from executable code. Sentries carry their entry state.
+inline Address CodeEntrypointFromInstructionStart(Address start) {
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  if (!V8_CHERI_SEALED(start)) start |= 1;
+  DCHECK(V8_CHERI_IS_CODE_ENTRY(start));
+  DCHECK(V8_CHERI_INBOUNDS(start, InstructionAddress(start)));
+#endif
+  return start;
+}
+
 #if V8_TARGET_ARCH_X64 || V8_TARGET_ARCH_IA32
 constexpr int kElidedFrameSlots = kPCOnStackSize / kSystemPointerSize;
 #else

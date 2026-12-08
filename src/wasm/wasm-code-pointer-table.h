@@ -104,6 +104,7 @@ class V8_EXPORT_PRIVATE WasmCodePointerTable
   // Sets the entrypoint of the entry referenced by the given index.
   // The Unlocked version can be used in loops, but you need to hold a
   // `WriteScope` while calling it.
+  // Use a callable entry, or null for an unpublished wrapper.
   inline void UpdateEntrypoint(WasmCodePointer index, Address value,
                                uint64_t signature_hash);
   inline void UpdateEntrypointUnlocked(WasmCodePointer index, Address value,

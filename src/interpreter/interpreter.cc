@@ -22,7 +22,6 @@
 #include "src/objects/objects-inl.h"
 #include "src/objects/shared-function-info.h"
 #include "src/parsing/parse-info.h"
-#include "src/snapshot/embedded/embedded-data-inl.h"
 #include "src/utils/ostreams.h"
 
 namespace v8 {
@@ -124,7 +123,7 @@ void Interpreter::SetBytecodeHandler(Bytecode bytecode,
   DCHECK(!handler->has_instruction_stream());
   DCHECK(handler->kind() == CodeKind::BYTECODE_HANDLER);
   size_t index = GetDispatchTableIndex(bytecode, operand_scale);
-  dispatch_table_[index] = handler->instruction_start();
+  dispatch_table_[index] = handler->callable_entry();
 }
 
 // static
@@ -369,19 +368,8 @@ void Interpreter::Initialize() {
   DirectHandle<Code> code = BUILTIN_CODE(isolate_, InterpreterEntryTrampoline);
   DCHECK(builtins->is_initialized());
   DCHECK(!code->has_instruction_stream());
-#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
   // Interpreter re-entry derives an interior target from this code mapping.
-  const uint8_t* start = EmbeddedData::FromBlob(isolate_).RawInstructionStartOf(
-      Builtin::kInterpreterEntryTrampoline);
-  DCHECK(V8_CHERI_TAG_GET(start));
-  DCHECK(V8_CHERI_IS_EXECUTABLE(start));
-  DCHECK_EQ(V8_CHERI_ADDR_GET(start),
-            V8_CHERI_ADDR_GET(code->instruction_start()) & ~ptraddr_t{1});
-  interpreter_entry_trampoline_instruction_start_ =
-      reinterpret_cast<Address>(start);
-#else
   interpreter_entry_trampoline_instruction_start_ = code->instruction_start();
-#endif
 
   // Initialize the dispatch table with pointers to IllegalHandler.
   // This way, if we ever run into a situation where an invalid/unknown opcode
@@ -392,7 +380,7 @@ void Interpreter::Initialize() {
   Tagged<Code> illegal_bytecode_handler =
       builtins->code(Builtin::kIllegalHandler);
   for (int i = 0; i < kDispatchTableSize; ++i) {
-    dispatch_table_[i] = illegal_bytecode_handler->instruction_start();
+    dispatch_table_[i] = illegal_bytecode_handler->callable_entry();
   }
 
   ForEachBytecode([=, this](Bytecode bytecode, OperandScale operand_scale) {

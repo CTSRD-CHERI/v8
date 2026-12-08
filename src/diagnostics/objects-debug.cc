@@ -1397,9 +1397,9 @@ void JSFunction::JSFunctionVerify(Isolate* isolate) {
   // Verify the entrypoint corresponds to the code or a tiering builtin.
   Address entrypoint = jdt->GetEntrypoint(handle);
 #define CASE(name, ...) \
-  entrypoint == BUILTIN_CODE(isolate, name)->instruction_start() ||
+  entrypoint == BUILTIN_CODE(isolate, name)->callable_entry() ||
   CHECK(BUILTIN_LIST_BASE_TIERING(CASE)
-            entrypoint == code_from_table->instruction_start());
+            entrypoint == code_from_table->callable_entry());
 #undef CASE
 
 

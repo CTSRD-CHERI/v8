@@ -446,7 +446,7 @@ void ProfilerCodeObserver::LogBuiltins() {
   CodeEventsContainer evt_rec(CodeEventRecord::Type::kReportBuiltin);
   ReportBuiltinEventRecord* rec = &evt_rec.ReportBuiltinEventRecord_;
   rec->instruction_start =
-      Builtins::EmbeddedEntryOf(Builtin::kWasmToJsWrapperCSA);
+      EmbeddedData::FromBlob().InstructionStartOf(Builtin::kWasmToJsWrapperCSA);
   rec->instruction_size =
       EmbeddedData::FromBlob().InstructionSizeOf(Builtin::kWasmToJsWrapperCSA);
   rec->builtin = Builtin::kWasmToJsWrapperCSA;

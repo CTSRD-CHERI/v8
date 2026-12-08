@@ -725,8 +725,7 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
 
   void FastCheck(TNode<BoolT> condition);
 
-  TNode<RawPtrT> LoadCodeInstructionStart(TNode<Code> code,
-                                          CodeEntrypointTag tag);
+  TNode<RawPtrT> LoadCodeEntrypoint(TNode<Code> code, CodeEntrypointTag tag);
   TNode<BoolT> IsMarkedForDeoptimization(TNode<Code> code);
 
   void DCheckReceiver(ConvertReceiverMode mode, TNode<JSAny> receiver);

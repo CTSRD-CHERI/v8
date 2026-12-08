@@ -1725,10 +1725,10 @@ class DiscardBaselineCodeVisitor : public ThreadVisitor {
         Address advance;
         if (bytecode_offset == kFunctionEntryBytecodeOffset) {
           advance = BUILTIN_CODE(isolate, BaselineOutOfLinePrologueDeopt)
-                        ->instruction_start();
+                        ->callable_entry();
         } else {
           advance = BUILTIN_CODE(isolate, InterpreterEnterAtNextBytecode)
-                        ->instruction_start();
+                        ->callable_entry();
         }
         if (v8_flags.cet_compatible) {
           Deoptimizer::PatchToJump(*pc_addr, advance);

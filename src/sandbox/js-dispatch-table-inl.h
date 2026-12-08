@@ -14,8 +14,7 @@
 #include "src/common/code-memory-access-inl.h"
 #include "src/objects/objects-inl.h"
 #include "src/sandbox/external-entity-table-inl.h"
-#include "src/snapshot/embedded/embedded-data.h"
-
+#include "src/snapshot/embedded/embedded-data-inl.h"
 
 namespace v8 {
 namespace internal {
@@ -102,7 +101,7 @@ Tagged<Code> JSDispatchTable::GetCode(JSDispatchHandle handle) {
 void JSDispatchTable::SetCodeNoWriteBarrier(JSDispatchHandle handle,
                                             Tagged<Code> new_code) {
   SetCodeAndEntrypointNoWriteBarrier(handle, new_code,
-                                     new_code->instruction_start());
+                                     new_code->callable_entry());
 }
 
 void JSDispatchTable::SetCodeKeepTieringRequestNoWriteBarrier(
@@ -111,7 +110,7 @@ void JSDispatchTable::SetCodeKeepTieringRequestNoWriteBarrier(
     SetCodeAndEntrypointNoWriteBarrier(handle, new_code, GetEntrypoint(handle));
   } else {
     SetCodeAndEntrypointNoWriteBarrier(handle, new_code,
-                                       new_code->instruction_start());
+                                       new_code->callable_entry());
   }
 }
 
@@ -143,7 +142,7 @@ bool JSDispatchTable::IsTieringRequested(JSDispatchHandle handle) {
   uint32_t index = HandleToIndex(handle);
   DCHECK_GE(index, kEndOfReadOnlyIndex);
   Address entrypoint = at(index).GetEntrypoint();
-  Address code_entrypoint = at(index).GetCode()->instruction_start();
+  Address code_entrypoint = at(index).GetCode()->callable_entry();
   return code_entrypoint != entrypoint;
 }
 
@@ -153,9 +152,9 @@ bool JSDispatchTable::IsTieringRequested(JSDispatchHandle handle,
   uint32_t index = HandleToIndex(handle);
   DCHECK_GE(index, kEndOfReadOnlyIndex);
   Address entrypoint = at(index).GetEntrypoint();
-  Address code_entrypoint = at(index).GetCode()->instruction_start();
+  Address code_entrypoint = at(index).GetCode()->callable_entry();
   if (entrypoint == code_entrypoint) return false;
-  return entrypoint == EmbeddedData::FromBlob(isolate).InstructionStartOf(
+  return entrypoint == EmbeddedData::FromBlob(isolate).InstructionEntrypointOf(
                            static_cast<Builtin>(builtin));
 }
 
@@ -163,7 +162,7 @@ void JSDispatchTable::ResetTieringRequest(JSDispatchHandle handle) {
   uint32_t index = HandleToIndex(handle);
   DCHECK_GE(index, kEndOfReadOnlyIndex);
   CFIMetadataWriteScope write_scope("JSDispatchTable update");
-  at(index).SetEntrypointPointer(at(index).GetCode()->instruction_start());
+  at(index).SetEntrypointPointer(at(index).GetCode()->callable_entry());
 }
 
 JSDispatchHandle JSDispatchTable::AllocateAndInitializeEntry(
@@ -193,7 +192,7 @@ std::optional<JSDispatchHandle> JSDispatchTable::TryAllocateAndInitializeEntry(
   }
   JSDispatchEntry& entry = at(index);
   CFIMetadataWriteScope write_scope("JSDispatchTable initialize");
-  entry.MakeJSDispatchEntry(new_code.address(), new_code->instruction_start(),
+  entry.MakeJSDispatchEntry(new_code.address(), new_code->callable_entry(),
                             parameter_count, space->allocate_black());
   return IndexToHandle(index);
 }

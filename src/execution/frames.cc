@@ -92,7 +92,7 @@ bool IsWasmToJsWrapperCSA(Address pc) {
   size_t builtin_size =
       EmbeddedData::FromBlob().InstructionSizeOf(Builtin::kWasmToJsWrapperCSA);
   Address wrapper_addr =
-      Builtins::EmbeddedEntryOf(Builtin::kWasmToJsWrapperCSA);
+      EmbeddedData::FromBlob().InstructionStartOf(Builtin::kWasmToJsWrapperCSA);
   if (pc >= wrapper_addr && pc < wrapper_addr + builtin_size) {
     return true;
   }

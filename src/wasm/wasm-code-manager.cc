@@ -1283,8 +1283,8 @@ void NativeModule::InitializeJumpTableForLazyCompilation(
         type_canonicalizer, module_->num_imported_functions + i);
     code_pointer_table->SetEntrypointWithWriteScope(
         code_pointer_handles_[i],
-        code_space_data.jump_table->instruction_start() +
-            JumpTableAssembler::JumpSlotIndexToOffset(i),
+        code_space_data.jump_table->callable_entry(
+            JumpTableAssembler::JumpSlotIndexToOffset(i)),
         signature_hash, write_scope);
   }
 }
@@ -1303,9 +1303,8 @@ void NativeModule::UseLazyStubLocked(uint32_t func_index) {
   uint32_t slot_index = declared_function_index(module(), func_index);
   DCHECK_NULL(code_table_[slot_index]);
 
-  Address jump_table_target =
-      main_jump_table_->instruction_start() +
-      JumpTableAssembler::JumpSlotIndexToOffset(slot_index);
+  Address jump_table_target = main_jump_table_->callable_entry(
+      JumpTableAssembler::JumpSlotIndexToOffset(slot_index));
   Address lazy_compile_target =
       lazy_compile_table_->instruction_start() +
       JumpTableAssembler::LazyCompileSlotIndexToOffset(slot_index);
@@ -1581,7 +1580,7 @@ WasmCode* NativeModule::PublishCodeLocked(std::unique_ptr<WasmCode> owned_code,
     DCHECK(V8_CHERI_TAG_GET(code->instruction_start()));
 #endif  // __CHERI_PURE_CAPABILITY__
     PatchJumpTablesLocked(slot_idx, code->instruction_start(),
-                          code->instruction_start(), code->signature_hash());
+                          code->callable_entry(), code->signature_hash());
   } else {
     // The code tables does not hold a reference to the code, hence decrement
     // the initial ref count of 1. The code was added to the
@@ -1650,7 +1649,7 @@ void NativeModule::ReinstallDebugCode(WasmCode* code) {
   DCHECK(V8_CHERI_TAG_GET(code->instruction_start()));
 #endif  // __CHERI_PURE_CAPABILITY__
   PatchJumpTablesLocked(slot_idx, code->instruction_start(),
-                        code->instruction_start(), code->signature_hash());
+                        code->callable_entry(), code->signature_hash());
 }
 
 std::pair<base::Vector<uint8_t>, NativeModule::JumpTablesRef>
@@ -1925,12 +1924,8 @@ void NativeModule::AddCodeSpaceLocked(base::AddressRegion region) {
     static_assert(Builtins::kAllBuiltinsAreIsolateIndependent);
     Address builtin_addresses[BuiltinLookup::BuiltinCount()];
     for (int i = 0; i < BuiltinLookup::BuiltinCount(); ++i) {
-      builtin_addresses[i] = embedded_data.InstructionStartOf(
+      builtin_addresses[i] = embedded_data.InstructionEntrypointOf(
           BuiltinLookup::BuiltinForJumptableIndex(i));
-#ifdef __CHERI_PURE_CAPABILITY__
-      DCHECK(IsAligned(builtin_addresses[i] - 1, kInstrSize));
-      DCHECK(V8_CHERI_TAG_GET(builtin_addresses[i]));
-#endif  // __CHERI_PURE_CAPABILITY__
     }
     WritableJitAllocation jit_allocation = ThreadIsolation::LookupJitAllocation(
         far_jump_table->instruction_start(), far_jump_table->instructions_size_,

@@ -1232,8 +1232,8 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
   void TailCallBuiltin(Builtin builtin, Condition cond = al);
 
   // Load code entry point from the Code object.
-  void LoadCodeInstructionStart(Register destination, Register code_object,
-                                CodeEntrypointTag tag);
+  void LoadCodeEntrypoint(Register destination, Register code_object,
+                          CodeEntrypointTag tag);
   void CallCodeObject(Register code_object, CodeEntrypointTag tag);
   void JumpCodeObject(Register code_object, CodeEntrypointTag tag,
                       JumpMode jump_mode = JumpMode::kJump);

@@ -683,7 +683,8 @@ void WritableJitAllocation::UpdateWasmCodePointer(WasmCodePointer code_pointer,
   std::optional<RwxMemoryWriteScope> write_scope =
       WriteScopeForApiEnforcement();
   wasm::GetProcessWideWasmCodePointerTable()->UpdateEntrypointUnlocked(
-      code_pointer, address_, signature_hash);
+      code_pointer, CodeEntrypointFromInstructionStart(address_),
+      signature_hash);
 }
 
 // static

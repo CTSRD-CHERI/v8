@@ -2795,31 +2795,18 @@ void MacroAssembler::Jump(Register target, Condition cond) {
   if (cond == nv) return;
   Label done;
   if (cond != al) B(NegateCondition(cond), &done);
-  PrepareC64Jump(target);
   Br(target);
   Bind(&done);
 }
 
 void MacroAssembler::JumpHelper(int64_t offset, RelocInfo::Mode rmode,
                                 Condition cond) {
+  DCHECK(CanUseNearCallOrJump(rmode));
   if (cond == nv) return;
   Label done;
   if (cond != al) B(NegateCondition(cond), &done);
-  if (CanUseNearCallOrJump(rmode)) {
-    DCHECK(IsNearCallOffset(offset));
-    near_jump(static_cast<int>(offset), rmode);
-  } else {
-    UseScratchRegisterScope temps(this);
-    Register temp = temps.AcquireC();
-#if V8_TARGET_CHERI
-    uintptr_t imm =
-        (reinterpret_cast<uintptr_t>(pc_) + offset * kInstrSize) | 0x1;
-#else   // !V8_TARGET_CHERI
-    uint64_t imm = reinterpret_cast<uint64_t>(pc_) + offset * kInstrSize;
-#endif  // V8_TARGET_CHERI
-    Mov(temp, Immediate(imm, rmode));
-    Br(temp);
-  }
+  DCHECK(IsNearCallOffset(offset));
+  near_jump(static_cast<int>(offset), rmode);
   Bind(&done);
 }
 
@@ -2845,8 +2832,21 @@ int64_t MacroAssembler::CalculateTargetOffset(Address target,
 
 void MacroAssembler::Jump(Address target, RelocInfo::Mode rmode,
                           Condition cond) {
-  int64_t offset = CalculateTargetOffset(target, rmode, pc_);
-  JumpHelper(offset, rmode, cond);
+  if (CanUseNearCallOrJump(rmode)) {
+    JumpHelper(CalculateTargetOffset(target, rmode, pc_), rmode, cond);
+    return;
+  }
+  if (cond == nv) return;
+#if V8_TARGET_CHERI && defined(__CHERI_PURE_CAPABILITY__)
+  DCHECK(V8_CHERI_IS_CODE_ENTRY(target));
+#endif
+  Label done;
+  if (cond != al) B(NegateCondition(cond), &done);
+  UseScratchRegisterScope temps(this);
+  Register scratch = temps.AcquireC();
+  Mov(scratch, Immediate(target, rmode));
+  Br(scratch);
+  Bind(&done);
 }
 
 void MacroAssembler::Jump(Handle<Code> code, RelocInfo::Mode rmode,
@@ -2860,18 +2860,9 @@ void MacroAssembler::Jump(Handle<Code> code, RelocInfo::Mode rmode,
     TailCallBuiltin(builtin, cond);
     return;
   }
-  DCHECK(RelocInfo::IsCodeTarget(rmode));
-  if (CanUseNearCallOrJump(rmode)) {
-    EmbeddedObjectIndex index = AddEmbeddedObject(code);
-    DCHECK(is_int32(index));
-    JumpHelper(static_cast<int64_t>(index), rmode, cond);
-  } else {
-#if V8_TARGET_CHERI
-    Jump(code.address() | 0x1, rmode, cond);
-#else   // !V8_TARGET_CHERI
-    Jump(code.address(), rmode, cond);
-#endif  // V8_TARGET_CHERI
-  }
+  EmbeddedObjectIndex index = AddEmbeddedObject(code);
+  DCHECK(is_int32(index));
+  JumpHelper(static_cast<int64_t>(index), rmode, cond);
 }
 
 void MacroAssembler::Jump(const ExternalReference& reference) {
@@ -2939,13 +2930,11 @@ void MacroAssembler::LoadEntryFromBuiltinIndex(Register builtin_index,
     }
     Ldr(target, MemOperand(target, IsolateData::builtin_entry_table_offset()));
   }
-  PrepareC64Jump(target);
 }
 
 void MacroAssembler::LoadEntryFromBuiltin(Builtin builtin,
                                           Register destination) {
   Ldr(destination, EntryFromBuiltinAsOperand(builtin));
-  PrepareC64Jump(destination);
 }
 
 MemOperand MacroAssembler::EntryFromBuiltinAsOperand(Builtin builtin) {
@@ -3024,7 +3013,6 @@ void MacroAssembler::TailCallBuiltin(Builtin builtin, Condition cond) {
   switch (options().builtin_call_jump_mode) {
     case BuiltinCallJumpMode::kAbsolute: {
       Ldr(temp, Operand(BuiltinEntry(builtin), RelocInfo::OFF_HEAP_TARGET));
-      PrepareC64Jump(temp);
       Jump(temp, cond);
       break;
     }
@@ -3057,9 +3045,9 @@ void MacroAssembler::TailCallBuiltin(Builtin builtin, Condition cond) {
   }
 }
 
-void MacroAssembler::LoadCodeInstructionStart(Register destination,
-                                              Register code_object,
-                                              CodeEntrypointTag tag) {
+void MacroAssembler::LoadCodeEntrypoint(Register destination,
+                                        Register code_object,
+                                        CodeEntrypointTag tag) {
   ASM_CODE_COMMENT(this);
 #ifdef V8_ENABLE_SANDBOX
   LoadCodeEntrypointViaCodePointer(
@@ -3073,8 +3061,7 @@ void MacroAssembler::LoadCodeInstructionStart(Register destination,
 void MacroAssembler::CallCodeObject(Register code_object,
                                     CodeEntrypointTag tag) {
   ASM_CODE_COMMENT(this);
-  LoadCodeInstructionStart(code_object, code_object, tag);
-  PrepareC64Jump(code_object);
+  LoadCodeEntrypoint(code_object, code_object, tag);
   Call(code_object);
 }
 
@@ -3086,8 +3073,7 @@ void MacroAssembler::JumpCodeObject(Register code_object, CodeEntrypointTag tag,
   ASM_CODE_COMMENT(this);
   DCHECK_EQ(JumpMode::kJump, jump_mode);
   DCHECK_IMPLIES(V8_TARGET_CHERI_BOOL, code_object.IsC());
-  LoadCodeInstructionStart(code_object, code_object, tag);
-  PrepareC64Jump(code_object);
+  LoadCodeEntrypoint(code_object, code_object, tag);
   // We jump through x17 here because for Branch Identification (BTI) we use
   // "Call" (`bti c`) rather than "Jump" (`bti j`) landing pads for tail-called
   // code. See TailCallBuiltin for more information.
@@ -3194,9 +3180,7 @@ void MacroAssembler::CallWasmCodePointer(Register target,
                                          uint64_t signature_hash,
                                          CallJumpMode call_jump_mode) {
   ResolveWasmCodePointer(target, signature_hash);
-  // ResolveWasmCodePointer loads the entrypoint capability into the C view of
-  // `target`, and PrepareC64Jump operates on capabilities.
-  PrepareC64Jump(target.C());
+  // Resolving the index loads an entrypoint capability into target.C().
   if (call_jump_mode == CallJumpMode::kTailCall) {
     Jump(target.C());
   } else {
@@ -3220,7 +3204,6 @@ void MacroAssembler::CallWasmCodePointerNoSignatureCheck(Register target) {
   Ubfiz(target.W(), target.W(), kLeftShift, kNumRelevantBits);
   Ldr(target, MemOperand(scratch, target.X()));
 
-  PrepareC64Jump(target);
   Call(target);
 }
 
@@ -3263,8 +3246,6 @@ void MacroAssembler::StoreReturnAddressAndCall(Register target) {
     Cmp(c16, c17);
     Check(eq, AbortReason::kReturnAddressNotFoundInFrame);
   }
-  PrepareC64Jump(target);
-
   Call(target);
   Bind(&return_location);
 }
@@ -4756,7 +4737,6 @@ void MacroAssembler::LoadEntrypointFromJSDispatchTable(Register destination,
   Mov(index.X(), Operand(dispatch_handle.X(), LSR, kJSDispatchHandleShift));
   Add(scratch, scratch, Operand(index, LSL, kJSDispatchTableEntrySizeLog2));
   Ldr(destination, MemOperand(scratch, JSDispatchEntry::kEntrypointOffset));
-  PrepareC64Jump(destination);
 }
 
 void MacroAssembler::LoadEntrypointFromJSDispatchTable(
@@ -4778,7 +4758,6 @@ void MacroAssembler::LoadEntrypointFromJSDispatchTable(
   int offset = JSDispatchTable::OffsetOfEntry(dispatch_handle) +
                JSDispatchEntry::kEntrypointOffset;
   Ldr(destination, MemOperand(scratch, offset));
-  PrepareC64Jump(destination);
 }
 
 void MacroAssembler::LoadParameterCountFromJSDispatchTable(
@@ -4821,7 +4800,6 @@ void MacroAssembler::LoadEntrypointAndParameterCountFromJSDispatchTable(
   Ldrh(parameter_count,
        MemOperand(scratch, JSDispatchEntry::kCodeObjectOffset));
 #endif
-  PrepareC64Jump(entrypoint);
 }
 
 void MacroAssembler::LoadProtectedPointerField(Register destination,

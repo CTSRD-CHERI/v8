@@ -3148,7 +3148,7 @@ void MarkCompactCollector::ClearNonLiveReferences() {
                           code->kind() == CodeKind::TURBOFAN_JS ||
                           code->is_interpreter_trampoline_builtin());
                    entry.SetCodeAndEntrypointPointer(
-                       compile_lazy.ptr(), compile_lazy->instruction_start());
+                       compile_lazy.ptr(), compile_lazy->callable_entry());
                  }
                });
   }
@@ -5769,18 +5769,19 @@ void MarkCompactCollector::UpdatePointersInPointerTables() {
             code_object_was_relocated ? relocated_code
                                       : Tagged<Object>(code_address));
         bool instruction_stream_was_relocated =
-            code->instruction_start() != entrypoint_address;
+            code->callable_entry() != entrypoint_address;
         if (code_object_was_relocated || instruction_stream_was_relocated) {
           Address old_entrypoint = jdt->GetEntrypoint(handle);
           // Ensure tiering trampolines are not overwritten here.
           Address new_entrypoint = ([&]() {
-#define CASE(name, ...)                                                       \
-  if (old_entrypoint == embedded_data.InstructionStartOf(Builtin::k##name)) { \
-    return old_entrypoint;                                                    \
+#define CASE(name, ...)                                          \
+  if (old_entrypoint ==                                          \
+      embedded_data.InstructionEntrypointOf(Builtin::k##name)) { \
+    return old_entrypoint;                                       \
   }
             BUILTIN_LIST_BASE_TIERING(CASE)
 #undef CASE
-            return code->instruction_start();
+            return code->callable_entry();
           })();
           jdt->SetCodeAndEntrypointNoWriteBarrier(handle, code, new_entrypoint);
           CHECK_IMPLIES(jdt->IsTieringRequested(handle),

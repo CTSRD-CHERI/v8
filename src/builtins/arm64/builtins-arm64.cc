@@ -1436,7 +1436,6 @@ void Builtins::Generate_InterpreterEntryTrampoline(
   __ Mov(x1, Operand(x23, LSL, kSystemPointerSizeLog2));
   __ Ldr(kJavaScriptCallCodeStartRegister,
          MemOperand(kInterpreterDispatchTableRegister, x1));
-  __ PrepareC64Jump(kJavaScriptCallCodeStartRegister);
   __ Call(kJavaScriptCallCodeStartRegister);
 
   __ RecordComment("--- InterpreterEntryReturnPC point ---");
@@ -1968,8 +1967,8 @@ static void Generate_InterpreterEnterBytecode(MacroAssembler* masm) {
 
   __ bind(&is_interpreter_data);
   __ LoadInterpreterDataInterpreterTrampoline(c1, c1);
-  // The profiling copy has an unsealed on-heap instruction start.
-  __ LoadCodeInstructionStart(c1, c1, kJSEntrypointTag);
+  // The profiling copy has an unsealed on-heap entrypoint.
+  __ LoadCodeEntrypoint(c1, c1, kJSEntrypointTag);
   __ B(&trampoline_loaded);
 
   __ Bind(&builtin_trampoline);
@@ -2263,8 +2262,7 @@ void OnStackReplacement(MacroAssembler* masm, OsrSourceTier source,
       FieldMemOperand(scratch, TrustedFixedArray::OffsetOfElementAt(
                                    DeoptimizationData::kOsrPcOffsetIndex)));
 
-  __ LoadCodeInstructionStart(maybe_target_code, maybe_target_code,
-                              kJSEntrypointTag);
+  __ LoadCodeEntrypoint(maybe_target_code, maybe_target_code, kJSEntrypointTag);
 
   // Compute the target address = code_entry + osr_offset
   // <entry_addr> = <code_entry> + <osr_offset>
@@ -5553,7 +5551,7 @@ void Builtins::Generate_InterpreterOnStackReplacement_ToBaseline(
     FrameScope scope(masm, StackFrame::INTERNAL);
     __ CallCFunction(get_baseline_pc, 3, 0);
   }
-  __ LoadCodeInstructionStart(code_obj, code_obj, kJSEntrypointTag);
+  __ LoadCodeEntrypoint(code_obj, code_obj, kJSEntrypointTag);
   __ DeriveCodeTarget(code_obj, code_obj, kReturnRegister0.X(),
                       kReturnRegister0.X());
   __ Pop(kInterpreterAccumulatorRegister, padregc);

@@ -1919,6 +1919,9 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
   static const uint8_t* CurrentEmbeddedBlobData();
   static uint32_t CurrentEmbeddedBlobDataSize();
   static bool CurrentEmbeddedBlobIsBinaryEmbedded();
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  static Address EmbeddedBuiltinInstructionStart(Address entry);
+#endif
 
   // These always return the same result as static methods above, but don't
   // access the global atomic variable (and thus *might be* slightly faster).

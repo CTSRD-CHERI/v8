@@ -751,7 +751,8 @@ void IC::MaybePatchCode(Builtin handler) {
     // TODO(chromium:429351411): Consider using a cache.
     Builtin current_builtin =
         OffHeapInstructionStream::TryLookupCode(isolate_, current);
-    DCHECK_EQ(current, Builtins::EntryOf(current_builtin, isolate_));
+    DCHECK_EQ(InstructionAddress(current),
+              InstructionAddress(Builtins::EntryOf(current_builtin, isolate_)));
     Builtin target_builtin = CalculatePatchingTarget(current_builtin, handler);
     if (target_builtin == Builtin::kNoBuiltinId) return;
 
@@ -2977,8 +2978,9 @@ RUNTIME_FUNCTION(Runtime_PatchLoadICUninitializedBaseline) {
     Address pc =
         StackFrame::ReadPC(pc_address) - Assembler::kCallTargetAddressOffset;
     DCHECK_EQ(
-        Assembler::target_address_at(pc, kNullAddress),
-        Builtins::EntryOf(Builtin::kLoadICUninitializedBaseline, isolate));
+        InstructionAddress(Assembler::target_address_at(pc, kNullAddress)),
+        InstructionAddress(
+            Builtins::EntryOf(Builtin::kLoadICUninitializedBaseline, isolate)));
     // Patch caller to the target address.
     WritableJitAllocation jit_allocation =
         WritableJitAllocation::ForPatchableBaselineJIT(

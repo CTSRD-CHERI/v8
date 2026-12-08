@@ -185,12 +185,9 @@ class V8_EXPORT_PRIVATE WasmCode final {
     Address target = instruction_start() + offset;
 #if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
     DCHECK(IsAligned(V8_CHERI_ADDR_GET(target), kInt32Size));
-    DCHECK(V8_CHERI_TAG_GET(target));
-    DCHECK(V8_CHERI_IS_EXECUTABLE(target));
     DCHECK(!V8_CHERI_SEALED(target));
-    target |= 1;
 #endif
-    return target;
+    return CodeEntrypointFromInstructionStart(target);
   }
   size_t instructions_size() const { return instructions_size_; }
   base::Vector<const uint8_t> reloc_info() const {

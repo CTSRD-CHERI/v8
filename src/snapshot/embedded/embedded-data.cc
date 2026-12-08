@@ -19,8 +19,7 @@ Builtin EmbeddedData::TryLookupCode(Address address) const {
   // Note: Addresses within the padding section between builtins (i.e. within
   // start + size <= address < start + padded_size) are interpreted as belonging
   // to the preceding builtin.
-  uint32_t offset =
-      static_cast<uint32_t>(address - reinterpret_cast<Address>(RawCode()));
+  uint32_t offset = CodeOffset(address);
 
   const struct BuiltinLookupEntry* start =
       BuiltinLookupEntry(static_cast<ReorderedBuiltinIndex>(0));
@@ -30,10 +29,11 @@ Builtin EmbeddedData::TryLookupCode(Address address) const {
                        [](uint32_t o, const struct BuiltinLookupEntry& desc) {
                          return o < desc.end_offset;
                        });
+  DCHECK_NE(desc, end);
   Builtin builtin = static_cast<Builtin>(desc->builtin_id);
-  DCHECK_LT(address,
-            InstructionStartOf(builtin) + PaddedInstructionSizeOf(builtin));
-  DCHECK_GE(address, InstructionStartOf(builtin));
+  DCHECK_LT(offset, LayoutDescription(builtin).instruction_offset +
+                        PaddedInstructionSizeOf(builtin));
+  DCHECK_GE(offset, LayoutDescription(builtin).instruction_offset);
   return builtin;
 }
 
@@ -57,14 +57,14 @@ bool OffHeapInstructionStream::TryGetAddressForHashing(
 
   EmbeddedData d = EmbeddedData::FromBlob(isolate);
   if (d.IsInCodeRange(address)) {
-    *hashable_address = d.AddressForHashing(address);
+    *hashable_address = d.CodeOffset(address);
     return true;
   }
 
   if (isolate->is_short_builtin_calls_enabled()) {
     d = EmbeddedData::FromBlob();
     if (d.IsInCodeRange(address)) {
-      *hashable_address = d.AddressForHashing(address);
+      *hashable_address = d.CodeOffset(address);
       return true;
     }
   }

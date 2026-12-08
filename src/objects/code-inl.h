@@ -231,19 +231,6 @@ Address Code::instruction_end() const {
 Address Code::metadata_start() const {
   if (has_instruction_stream()) {
     static_assert(InstructionStream::kOnHeapBodyIsContiguous);
-#ifdef __CHERI_PURE_CAPABILITY__
-    Address start = instruction_start();
-    // FIXME(ds815): We might not be re-deriving this from the PCC.
-    if (V8_CHERI_SEALED(start)) {
-      Address pcc = reinterpret_cast<Address>(V8_CHERI_PCC);
-      Address rval = V8_CHERI_ADDR_SET(
-          pcc, (V8_CHERI_ADDR_GET(start)) + instruction_size());
-#ifdef __aarch64__
-      rval |= 1;
-#endif
-      return V8_CHERI_TO_SENTRY(rval);
-    }
-#endif  // __CHERI_PURE_CAPABILITY__
     return instruction_start() + instruction_size();
   }
   // An embedded builtin. Remapping is irrelevant wrt the metadata section so
@@ -268,13 +255,9 @@ Address Code::InstructionEnd(Isolate* isolate, Address pc) const {
 }
 
 int Code::GetOffsetFromInstructionStart(Isolate* isolate, Address pc) const {
-#if defined(__CHERI_PURE_CAPABILITY__) && defined(__aarch64__)
   const ptraddr_t offset =
-      (static_cast<ptraddr_t>(pc) & ~ptraddr_t{1}) -
-      (static_cast<ptraddr_t>(InstructionStart(isolate, pc)) & ~ptraddr_t{1});
-#else
-  const Address offset = pc - InstructionStart(isolate, pc);
-#endif
+      InstructionAddress(pc) -
+      static_cast<ptraddr_t>(InstructionStart(isolate, pc));
   DCHECK_LE(offset, instruction_size());
   return static_cast<int>(offset);
 }
@@ -339,9 +322,10 @@ int Code::relocation_size() const {
 }
 
 bool Code::contains(Isolate* isolate, Address inner_pointer) const {
-  const Address start = InstructionStart(isolate, inner_pointer);
-  if (inner_pointer < start) return false;
-  return inner_pointer < start + instruction_size();
+  const ptraddr_t start =
+      static_cast<ptraddr_t>(InstructionStart(isolate, inner_pointer));
+  const ptraddr_t address = InstructionAddress(inner_pointer);
+  return address >= start && address - start < instruction_size();
 }
 
 int Code::InstructionStreamObjectSize() const {
@@ -807,6 +791,19 @@ Tagged<Object> Code::raw_instruction_stream(PtrComprCageBase cage_base,
 }
 
 DEF_GETTER(Code, instruction_start, Address) {
+  Address start = callable_entry();
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  if (V8_CHERI_SEALED(start)) {
+    return has_instruction_stream()
+               ? instruction_stream()->instruction_start()
+               : Isolate::EmbeddedBuiltinInstructionStart(start);
+  }
+  start &= ~ptraddr_t{1};
+#endif
+  return start;
+}
+
+Address Code::callable_entry() const {
 #ifdef V8_ENABLE_SANDBOX
   return ReadCodeEntrypointViaCodePointerField(kSelfIndirectPointerOffset,
                                                entrypoint_tag());
@@ -818,18 +815,8 @@ DEF_GETTER(Code, instruction_start, Address) {
 #endif
 }
 
-Address Code::callable_entry() const {
-  Address entry = instruction_start();
-#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
-  if (!V8_CHERI_SEALED(entry)) entry |= 1;
-  DCHECK(V8_CHERI_TAG_GET(entry));
-  DCHECK(V8_CHERI_IS_EXECUTABLE(entry));
-  DCHECK_EQ(V8_CHERI_ADDR_GET(entry) & 3, 1);
-#endif
-  return entry;
-}
-
 void Code::set_instruction_start(IsolateForSandbox isolate, Address value) {
+  if (value != kNullAddress) value = CodeEntrypointFromInstructionStart(value);
 #ifdef V8_ENABLE_SANDBOX
   WriteCodeEntrypointViaCodePointerField(kSelfIndirectPointerOffset, value,
                                          entrypoint_tag());

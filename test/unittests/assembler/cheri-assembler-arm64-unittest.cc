@@ -1279,6 +1279,31 @@ TEST_F(CheriAssemblerArm64Test, csel_macro_selects_whole_capabilities) {
 // C64 / sentry handling.
 // ---------------------------------------------------------------------------
 
+TEST_F(CheriAssemblerArm64Test, conditional_tail_jump_to_native_c64_entry) {
+  Isolate* isolate = i_isolate();
+  HandleScope handle_scope(isolate);
+  MacroAssembler masm(isolate, CodeObjectRequired::kYes);
+  const auto increment = +[](int value) { return value + 1; };
+  const Address target = reinterpret_cast<Address>(increment);
+  CHECK(V8_CHERI_TAG_GET(target));
+  CHECK(V8_CHERI_SEALED(target));
+  CHECK_EQ(1, V8_CHERI_ADDR_GET(target) & 3);
+
+  __ CodeEntry();
+  __ Cmp(w0, 1);
+  __ Jump(target, RelocInfo::EXTERNAL_REFERENCE, eq);
+  __ Mov(w0, 7);
+  __ Ret();
+
+  CodeDesc desc;
+  __ GetCode(isolate, &desc);
+  Handle<Code> code =
+      Factory::CodeBuilder(isolate, desc, CodeKind::FOR_TESTING).Build();
+  auto run = GeneratedCode<int, int>::FromCode(isolate, *code);
+  CHECK_EQ(2, run.Call(1));
+  CHECK_EQ(7, run.Call(0));
+}
+
 TEST_F(CheriAssemblerArm64Test, adr_code_target_survives_buffer_growth) {
   Isolate* isolate = i_isolate();
   HandleScope handle_scope(isolate);

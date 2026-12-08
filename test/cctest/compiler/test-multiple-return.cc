@@ -195,7 +195,7 @@ void TestReturnMultipleValues(MachineType type, int min_count, int max_count) {
           module->AddCodeForTesting(code, desc->signature_hash());
       WasmCodePointer code_pointer =
           wasm::GetProcessWideWasmCodePointerTable()
-              ->AllocateAndInitializeEntry(wasm_code->instruction_start(),
+              ->AllocateAndInitializeEntry(wasm_code->callable_entry(),
                                            wasm_code->signature_hash());
 
       RawMachineAssemblerTester<int32_t> mt(CodeKind::JS_TO_WASM_FUNCTION);
@@ -301,7 +301,7 @@ void ReturnLastValue(MachineType type) {
         module->AddCodeForTesting(code, desc->signature_hash());
     WasmCodePointer code_pointer =
         wasm::GetProcessWideWasmCodePointerTable()->AllocateAndInitializeEntry(
-            wasm_code->instruction_start(), wasm_code->signature_hash());
+            wasm_code->callable_entry(), wasm_code->signature_hash());
 
     // Generate caller.
     int expect = return_count - 1;
@@ -372,7 +372,7 @@ void ReturnSumOfReturns(MachineType type) {
         module->AddCodeForTesting(code, desc->signature_hash());
     WasmCodePointer code_pointer =
         wasm::GetProcessWideWasmCodePointerTable()->AllocateAndInitializeEntry(
-            wasm_code->instruction_start(), wasm_code->signature_hash());
+            wasm_code->callable_entry(), wasm_code->signature_hash());
 
     // Generate caller.
     RawMachineAssemblerTester<int32_t> mt;

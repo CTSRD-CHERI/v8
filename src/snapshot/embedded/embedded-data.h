@@ -133,8 +133,9 @@ class EmbeddedData final {
   uint32_t data_size() const { return data_size_; }
 
   bool IsInCodeRange(Address pc) const {
-    Address start = reinterpret_cast<Address>(code_);
-    return (start <= pc) && (pc < start + code_size_);
+    const ptraddr_t start = reinterpret_cast<ptraddr_t>(RawCode());
+    const ptraddr_t address = InstructionAddress(pc);
+    return address >= start && address - start < code_size_;
   }
 
   void Dispose() {
@@ -144,18 +145,18 @@ class EmbeddedData final {
     data_ = nullptr;
   }
 
-  inline const uint8_t* RawInstructionStartOf(Builtin builtin) const;
   inline Address InstructionStartOf(Builtin builtin) const;
+  inline Address InstructionEntrypointOf(Builtin builtin) const;
   inline Address InstructionEndOf(Builtin builtin) const;
   inline uint32_t InstructionSizeOf(Builtin builtin) const;
   inline Address InstructionStartOfBytecodeHandlers() const;
   inline Address InstructionEndOfBytecodeHandlers() const;
   inline Address MetadataStartOf(Builtin builtin) const;
 
-  uint32_t AddressForHashing(Address addr) {
-    DCHECK(IsInCodeRange(addr));
-    Address start = reinterpret_cast<Address>(code_);
-    return static_cast<uint32_t>(addr - start);
+  uint32_t CodeOffset(Address pc) const {
+    DCHECK(IsInCodeRange(pc));
+    return static_cast<uint32_t>(InstructionAddress(pc) -
+                                 reinterpret_cast<ptraddr_t>(RawCode()));
   }
 
   // Padded with kCodeAlignment.

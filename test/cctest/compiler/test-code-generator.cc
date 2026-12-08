@@ -1699,7 +1699,7 @@ TEST(Regress_1171759) {
       module->AddCodeForTesting(code, desc->signature_hash());
   WasmCodePointer code_pointer =
       wasm::GetProcessWideWasmCodePointerTable()->AllocateAndInitializeEntry(
-          wasm_code->instruction_start(), wasm_code->signature_hash());
+          wasm_code->callable_entry(), wasm_code->signature_hash());
 
   // Generate a minimal calling function, to push stack arguments.
   RawMachineAssemblerTester<int32_t> mt;
