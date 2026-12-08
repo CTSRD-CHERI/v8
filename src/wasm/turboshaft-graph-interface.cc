@@ -5826,6 +5826,28 @@ class TurboshaftGraphBuildingInterface
     result->op = __ StringAsWtf16(V<String>::Cast(NullCheck(str)));
   }
 
+#if V8_TARGET_CHERI
+  // For internal strings base is a tagged SeqString and offset is an
+  // integer. For external strings it is the other way around: base is
+  // Smi(0) and offset is a capability into the backing store. Use whichever
+  // operand is tagged as the address base so the address keeps its provenance.
+  V<WordPtr> StringCharAddress(V<WordPtr> base, V<WordPtr> offset,
+                               Label<>* bailout) {
+    Label<WordPtr> done(&asm_);
+    IF (__ CapabilityIsTagged(base)) {
+      GOTO(done, __ WordPtrAdd(base, offset));
+    } ELSE {
+      IF (__ CapabilityIsTagged(offset)) {
+        GOTO(done, offset);
+      } ELSE {
+        GOTO(*bailout);
+      }
+    }
+    BIND(done, address);
+    return address;
+  }
+#endif
+
   V<Word32> GetCodeUnitImpl(FullDecoder* decoder, V<String> string,
                             V<Word32> offset) {
     auto prepare = __ StringPrepareForGetCodeUnit(string);
@@ -5847,27 +5869,53 @@ class TurboshaftGraphBuildingInterface
     GOTO_IF(__ Word32Equal(charwidth_shift, 0), onebyte);
 
     // Two-byte.
-    V<WordPtr> object_offset = __ WordPtrAdd(
-        __ WordPtrMul(__ ChangeInt32ToIntPtr(offset), 2), base_offset);
+    V<WordPtr> shifted_offset =
+        __ WordPtrMul(__ ChangeInt32ToIntPtr(offset), 2);
+#if V8_TARGET_CHERI
+    // For external strings `base_offset` is a capability into the backing
+    // store, so it must be the address operand of the add.
+    V<WordPtr> object_offset = __ WordPtrAdd(base_offset, shifted_offset);
+#else
+    V<WordPtr> object_offset = __ WordPtrAdd(shifted_offset, base_offset);
+#endif
     // Bitcast the tagged to a wordptr as the offset already contains the
     // kHeapObjectTag handling. Furthermore, in case of external strings the
     // tagged value is a smi 0, which doesn't really encode a tagged load.
     V<WordPtr> base_ptr = __ BitcastTaggedToWordPtr(base);
+#if V8_TARGET_CHERI
+    V<WordPtr> address = StringCharAddress(base_ptr, object_offset, &bailout);
+    V<Word32> result_value =
+        __ Load(address, LoadOp::Kind::RawAligned().Immutable(),
+                MemoryRepresentation::Uint16());
+#else
     V<Word32> result_value =
         __ Load(base_ptr, object_offset, LoadOp::Kind::RawAligned().Immutable(),
                 MemoryRepresentation::Uint16());
+#endif
     GOTO(done, result_value);
 
     // One-byte.
     BIND(onebyte);
-    object_offset = __ WordPtrAdd(__ ChangeInt32ToIntPtr(offset), base_offset);
+    shifted_offset = __ ChangeInt32ToIntPtr(offset);
+#if V8_TARGET_CHERI
+    object_offset = __ WordPtrAdd(base_offset, shifted_offset);
+#else
+    object_offset = __ WordPtrAdd(shifted_offset, base_offset);
+#endif
     // Bitcast the tagged to a wordptr as the offset already contains the
     // kHeapObjectTag handling. Furthermore, in case of external strings the
     // tagged value is a smi 0, which doesn't really encode a tagged load.
     base_ptr = __ BitcastTaggedToWordPtr(base);
+#if V8_TARGET_CHERI
+    address = StringCharAddress(base_ptr, object_offset, &bailout);
+    result_value =
+        __ Load(address, LoadOp::Kind::RawAligned().Immutable(),
+                MemoryRepresentation::Uint8());
+#else
     result_value =
         __ Load(base_ptr, object_offset, LoadOp::Kind::RawAligned().Immutable(),
                 MemoryRepresentation::Uint8());
+#endif
     GOTO(done, result_value);
 
     BIND(bailout);
@@ -5910,23 +5958,42 @@ class TurboshaftGraphBuildingInterface
     GOTO_IF(__ Word32Equal(charwidth_shift, 0), onebyte);
 
     // Two-byte.
-    V<WordPtr> object_offset = __ WordPtrAdd(
-        __ WordPtrMul(__ ChangeInt32ToIntPtr(offset), 2), base_offset);
+    V<WordPtr> shifted_offset =
+        __ WordPtrMul(__ ChangeInt32ToIntPtr(offset), 2);
+#if V8_TARGET_CHERI
+    // For external strings `base_offset` is a capability into the backing
+    // store, so it must be the address operand of the add.
+    V<WordPtr> object_offset = __ WordPtrAdd(base_offset, shifted_offset);
+#else
+    V<WordPtr> object_offset = __ WordPtrAdd(shifted_offset, base_offset);
+#endif
     // Bitcast the tagged to a wordptr as the offset already contains the
     // kHeapObjectTag handling. Furthermore, in case of external strings the
     // tagged value is a smi 0, which doesn't really encode a tagged load.
     V<WordPtr> base_ptr = __ BitcastTaggedToWordPtr(base);
+#if V8_TARGET_CHERI
+    V<WordPtr> address = StringCharAddress(base_ptr, object_offset, &bailout);
+    V<Word32> lead =
+        __ Load(address, LoadOp::Kind::RawAligned().Immutable(),
+                MemoryRepresentation::Uint16());
+#else
     V<Word32> lead =
         __ Load(base_ptr, object_offset, LoadOp::Kind::RawAligned().Immutable(),
                 MemoryRepresentation::Uint16());
+#endif
     V<Word32> is_lead_surrogate =
         __ Word32Equal(__ Word32BitwiseAnd(lead, 0xFC00), 0xD800);
     GOTO_IF_NOT(is_lead_surrogate, done, lead);
     V<Word32> trail_offset = __ Word32Add(offset, 1);
     GOTO_IF_NOT(__ Uint32LessThan(trail_offset, length), done, lead);
+#if V8_TARGET_CHERI
+    V<Word32> trail = __ Load(address, LoadOp::Kind::RawAligned().Immutable(),
+                              MemoryRepresentation::Uint16(), 2);
+#else
     V<Word32> trail = __ Load(
         base_ptr, __ WordPtrAdd(object_offset, __ IntPtrConstant(2)),
         LoadOp::Kind::RawAligned().Immutable(), MemoryRepresentation::Uint16());
+#endif
     V<Word32> is_trail_surrogate =
         __ Word32Equal(__ Word32BitwiseAnd(trail, 0xFC00), 0xDC00);
     GOTO_IF_NOT(is_trail_surrogate, done, lead);
@@ -5938,14 +6005,25 @@ class TurboshaftGraphBuildingInterface
 
     // One-byte.
     BIND(onebyte);
-    object_offset = __ WordPtrAdd(__ ChangeInt32ToIntPtr(offset), base_offset);
+    shifted_offset = __ ChangeInt32ToIntPtr(offset);
+#if V8_TARGET_CHERI
+    object_offset = __ WordPtrAdd(base_offset, shifted_offset);
+#else
+    object_offset = __ WordPtrAdd(shifted_offset, base_offset);
+#endif
     // Bitcast the tagged to a wordptr as the offset already contains the
     // kHeapObjectTag handling. Furthermore, in case of external strings the
     // tagged value is a smi 0, which doesn't really encode a tagged load.
     base_ptr = __ BitcastTaggedToWordPtr(base);
+#if V8_TARGET_CHERI
+    address = StringCharAddress(base_ptr, object_offset, &bailout);
+    result = __ Load(address, LoadOp::Kind::RawAligned().Immutable(),
+                     MemoryRepresentation::Uint8());
+#else
     result =
         __ Load(base_ptr, object_offset, LoadOp::Kind::RawAligned().Immutable(),
                 MemoryRepresentation::Uint8());
+#endif
     GOTO(done, result);
 
     BIND(bailout);
