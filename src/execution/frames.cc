@@ -714,6 +714,11 @@ bool StackFrameIteratorForProfiler::HasValidExitIfEntryFrame(
 }
 
 bool StackFrameIteratorForProfiler::IsValidExitFrame(Address fp) const {
+#ifdef __CHERI_PURE_CAPABILITY__
+  // A profiling tick can interrupt JSEntry before the exit-frame FP slot is
+  // initialized.
+  if (!V8_CHERI_TAG_GET(fp)) return false;
+#endif  // __CHERI_PURE_CAPABILITY__
   if (!IsAligned(fp, kSystemPointerSize)) return false;
   if (!IsValidStackAddress(fp)) return false;
   Address sp = ExitFrame::ComputeStackPointer(fp);
@@ -1620,8 +1625,11 @@ namespace {
 void VisitSpillSlot(Isolate* isolate, RootVisitor* v,
                     FullObjectSlot spill_slot) {
 #ifdef __CHERI_PURE_CAPABILITY__
-  // Wasm spill slots can hold untagged integers.
-  if (!V8_CHERI_TAG_GET(*spill_slot.location())) return;
+  // Spill slots can hold untagged integers or sealed capabilities, neither of
+  // which is a heap object.
+  if (!V8_CHERI_TAG_GET(*spill_slot.location()) ||
+      V8_CHERI_SEALED(*spill_slot.location()))
+    return;
 #endif
 #ifdef V8_COMPRESS_POINTERS
   PtrComprCageBase cage_base(isolate);
