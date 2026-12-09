@@ -3726,19 +3726,23 @@ void Shell::WorkerGetMessage(const v8::FunctionCallbackInfo<v8::Value>& info) {
 }
 
 // Task processing one onmessage event received from a Worker.
+//
+// Worker tasks run on the parent isolate's message loop but may outlive it.
+// Freeing an isolate revokes stored capabilities into it, so look the isolate
+// up at run time instead of retaining it in the task.
 class OnMessageFromWorkerTask : public v8::Task {
  public:
-  OnMessageFromWorkerTask(v8::Isolate* isolate, v8::Local<v8::Context> context,
+  OnMessageFromWorkerTask(v8::Local<v8::Context> context,
                           v8::Local<v8::Value> callback,
                           std::unique_ptr<SerializationData> data)
-      : isolate_(isolate),
-        context_(isolate, context),
-        callback_(isolate, callback),
+      : context_(Isolate::GetCurrent(), context),
+        callback_(Isolate::GetCurrent(), callback),
         data_(std::move(data)) {}
 
   void Run() override {
-    HandleScope scope(isolate_);
-    Local<Context> context = context_.Get(isolate_);
+    Isolate* isolate = Isolate::GetCurrent();
+    HandleScope scope(isolate);
+    Local<Context> context = context_.Get(isolate);
     Context::Scope context_scope(context);
     MicrotasksScope microtasks_scope(context,
                                      MicrotasksScope::kDoNotRunMicrotasks);
@@ -3746,20 +3750,20 @@ class OnMessageFromWorkerTask : public v8::Task {
     Local<Object> global = context->Global();
 
     // Get the message handler.
-    Local<Value> onmessage = callback_.Get(isolate_);
+    Local<Value> onmessage = callback_.Get(isolate);
     if (!onmessage->IsFunction()) return;
     Local<Function> onmessage_fun = onmessage.As<Function>();
 
-    v8::TryCatch try_catch(isolate_);
+    v8::TryCatch try_catch(isolate);
     try_catch.SetVerbose(true);
     Local<Value> value;
-    if (Shell::DeserializeValue(isolate_, std::move(data_)).ToLocal(&value)) {
-      DCHECK(!isolate_->IsExecutionTerminating());
-      Local<Object> event = v8::Object::New(isolate_);
+    if (Shell::DeserializeValue(isolate, std::move(data_)).ToLocal(&value)) {
+      DCHECK(!isolate->IsExecutionTerminating());
+      Local<Object> event = v8::Object::New(isolate);
       event
           ->CreateDataProperty(
               context,
-              String::NewFromUtf8Literal(isolate_, "data",
+              String::NewFromUtf8Literal(isolate, "data",
                                          NewStringType::kInternalized),
               value)
           .ToChecked();
@@ -3770,7 +3774,6 @@ class OnMessageFromWorkerTask : public v8::Task {
   }
 
  private:
-  v8::Isolate* isolate_;
   v8::Global<v8::Context> context_;
   v8::Global<v8::Value> callback_;
   std::unique_ptr<SerializationData> data_;
@@ -3782,19 +3785,20 @@ class OnMessageFromWorkerTask : public v8::Task {
 // and onmessage subscription.
 class CheckMessageFromWorkerTask : public v8::Task {
  public:
-  CheckMessageFromWorkerTask(v8::Isolate* isolate,
-                             std::shared_ptr<Worker> worker)
-      : isolate_(isolate), worker_(std::move(worker)) {}
+  CheckMessageFromWorkerTask(std::shared_ptr<Worker> worker)
+      : worker_(std::move(worker)) {}
 
   void Run() override {
-    HandleScope scope(isolate_);
+    Isolate* isolate = Isolate::GetCurrent();
+    HandleScope scope(isolate);
 
     // Get the callback for onmessage events from this worker. It's important to
     // do this here, and not in OnMessageFromWorkerTask, because we may get a
     // CleanUpWorkerTask scheduled before the posted OnMessageFromWorkerTask
     // executes, which will
+    // unregister the worker and erase its callback.
     auto callback_pair =
-        PerIsolateData::Get(isolate_)->GetWorkerOnMessage(worker_);
+        PerIsolateData::Get(isolate)->GetWorkerOnMessage(worker_);
     // Bail out if there's no callback -- leave the message queue untouched so
     // that we don't lose the messages and can read them with GetMessage later.
     // This is slightly different to browser behaviour, where events can be
@@ -3804,15 +3808,13 @@ class CheckMessageFromWorkerTask : public v8::Task {
     std::unique_ptr<SerializationData> result;
     while ((result = worker_->TryGetMessage())) {
       // Each onmessage callback call is posted as a separate task.
-      g_platform->GetForegroundTaskRunner(isolate_)->PostTask(
+      g_platform->GetForegroundTaskRunner(isolate)->PostTask(
           std::make_unique<OnMessageFromWorkerTask>(
-              isolate_, callback_pair.first, callback_pair.second,
-              std::move(result)));
+              callback_pair.first, callback_pair.second, std::move(result)));
     }
   }
 
  private:
-  v8::Isolate* isolate_;
   std::shared_ptr<Worker> worker_;
 };
 
@@ -3822,15 +3824,15 @@ class CheckMessageFromWorkerTask : public v8::Task {
 // event loop blocks until all workers are unregistered.
 class CleanUpWorkerTask : public v8::Task {
  public:
-  CleanUpWorkerTask(v8::Isolate* isolate, std::shared_ptr<Worker> worker)
-      : isolate_(isolate), worker_(std::move(worker)) {}
+  CleanUpWorkerTask(std::shared_ptr<Worker> worker)
+      : worker_(std::move(worker)) {}
 
   void Run() override {
-    PerIsolateData::Get(isolate_)->UnregisterWorker(std::move(worker_));
+    Isolate* isolate = Isolate::GetCurrent();
+    PerIsolateData::Get(isolate)->UnregisterWorker(std::move(worker_));
   }
 
  private:
-  v8::Isolate* isolate_;
   std::shared_ptr<Worker> worker_;
 };
 
@@ -6056,8 +6058,7 @@ void Worker::ExecuteInThread() {
   // Also post an cleanup task to the parent isolate, so that it sees that this
   // worker is terminated and can clean it up in a thread-safe way.
   g_platform->GetForegroundTaskRunner(parent_isolate_)
-      ->PostTask(std::make_unique<CleanUpWorkerTask>(parent_isolate_,
-                                                     this->shared_from_this()));
+      ->PostTask(std::make_unique<CleanUpWorkerTask>(this->shared_from_this()));
 }
 
 void Worker::PostMessageOut(const v8::FunctionCallbackInfo<v8::Value>& info) {
@@ -6083,7 +6084,7 @@ void Worker::PostMessageOut(const v8::FunctionCallbackInfo<v8::Value>& info) {
     worker->out_semaphore_.Signal();
     g_platform->GetForegroundTaskRunner(worker->parent_isolate_)
         ->PostTask(std::make_unique<CheckMessageFromWorkerTask>(
-            worker->parent_isolate_, worker->shared_from_this()));
+            worker->shared_from_this()));
   }
 }
 
