@@ -633,6 +633,8 @@ class BaseTestRunner(object):
     v8_dump_build_config can be accessed in status files.
     """
     variables = dict(self.build_config.items())
+    # Bazel build configs can omit the CHERI flag.
+    variables.setdefault("is_cheri", False)
     variables.update({
         "all_arm64_features":
             '--sim-arm64-optional-features=all' in self.options.extra_flags,
