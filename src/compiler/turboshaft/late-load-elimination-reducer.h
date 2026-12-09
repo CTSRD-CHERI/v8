@@ -7,6 +7,7 @@
 
 #include <optional>
 
+#include "src/base/bits.h"
 #include "src/base/compiler-specific.h"
 #include "src/base/doubly-threaded-list.h"
 #include "src/compiler/turboshaft/analyzer-iterator.h"
@@ -188,29 +189,33 @@ inline bool CouldHaveSameMap(MapMaskAndOr a, MapMaskAndOr b) {
 }
 
 struct MemoryAddress {
+  enum class BaseKind : uint8_t { kRaw, kTagged, kTrustedPointerTable };
+
   OpIndex base;
   OptionalOpIndex index;
   int32_t offset;
   uint8_t element_size_log2;
   uint8_t size;
+  BaseKind base_kind;
 
   bool operator==(const MemoryAddress& other) const {
     return base == other.base && index == other.index &&
            offset == other.offset &&
-           element_size_log2 == other.element_size_log2 && size == other.size;
+           element_size_log2 == other.element_size_log2 && size == other.size &&
+           base_kind == other.base_kind;
   }
 
   template <typename H>
   friend H AbslHashValue(H h, const MemoryAddress& mem) {
     return H::combine(std::move(h), mem.base, mem.index, mem.offset,
-                      mem.element_size_log2, mem.size);
+                      mem.element_size_log2, mem.size, mem.base_kind);
   }
 };
 std::ostream& operator<<(std::ostream& os, const MemoryAddress& mem);
 
 inline size_t hash_value(MemoryAddress const& mem) {
   return fast_hash_combine(mem.base, mem.index, mem.offset,
-                           mem.element_size_log2, mem.size);
+                           mem.element_size_log2, mem.size, mem.base_kind);
 }
 
 struct KeyData {
@@ -310,13 +315,20 @@ V8_EXPORT_PRIVATE bool IsInt32TruncatedLoadPattern(
 
 class MemoryContentTable
     : public ChangeTrackingSnapshotTable<MemoryContentTable, OpIndex, KeyData> {
+  struct ByteRange {
+    int64_t begin;
+    int64_t end;
+  };
+
  public:
   using Replacement = LoadEliminationReplacement;
   explicit MemoryContentTable(
-      Zone* zone, SparseOpIndexSnapshotTable<bool>& non_aliasing_objects,
+      Zone* zone, const Graph& graph,
+      SparseOpIndexSnapshotTable<bool>& non_aliasing_objects,
       SparseOpIndexSnapshotTable<MapMaskAndOr>& object_maps,
       FixedOpIndexSidetable<Replacement>& replacements)
       : ChangeTrackingSnapshotTable(zone),
+        graph_(graph),
         non_aliasing_objects_(non_aliasing_objects),
         object_maps_(object_maps),
         replacements_(replacements),
@@ -343,10 +355,15 @@ class MemoryContentTable
 
   // Invalidate all previous known memory that could alias with {store}.
   void Invalidate(const StoreOp& store) {
-    Invalidate(store.base(), store.index(), store.offset);
+    std::optional<ByteRange> indexed_store;
+    if (V8_TARGET_CHERI_BOOL && store.index().valid()) {
+      indexed_store = ConstantIndexedRange(AddressFor(store, store.stored_rep));
+    }
+    Invalidate(store.base(), store.index(), store.offset, indexed_store);
   }
 
-  void Invalidate(OpIndex base, OptionalOpIndex index, int32_t offset) {
+  void Invalidate(OpIndex base, OptionalOpIndex index, int32_t offset,
+                  std::optional<ByteRange> indexed_store = std::nullopt) {
     TRACE("> MemoryContentTable: Invalidating based on "
           << base << ", " << index << ", " << offset);
     base = ResolveBase(base);
@@ -376,6 +393,10 @@ class MemoryContentTable
            it != base_keys->second.with_indices.end();) {
         Key key = *it;
         DCHECK(key.data().mem.index.valid());
+        if (DisjointIndexedAccess(indexed_store, key.data().mem)) {
+          ++it;
+          continue;
+        }
         it = base_keys->second.with_indices.RemoveAt(it);
         Set(key, OpIndex::Invalid());
       }
@@ -383,6 +404,7 @@ class MemoryContentTable
       TRACE(">> base is maybe-aliasing");
       // {base} could alias with other things, so we iterate the whole state.
       if (index.valid()) {
+        if (indexed_store) return InvalidateMaybeAliasing(base, indexed_store);
         // {index} could be anything, so we invalidate everything.
         TRACE(">> Invalidating everything because of valid index");
         return InvalidateMaybeAliasing(base);
@@ -412,7 +434,8 @@ class MemoryContentTable
 
   // Invalidates all Keys that are not known as non-aliasing.
   void InvalidateMaybeAliasing(
-      OptionalOpIndex base = OptionalOpIndex::Nullopt()) {
+      OptionalOpIndex base = OptionalOpIndex::Nullopt(),
+      std::optional<ByteRange> indexed_store = std::nullopt) {
     TRACE(">> InvalidateMaybeAliasing");
     MapMaskAndOr base_maps =
         base.has_value() ? object_maps_.Get(base.value()) : MapMaskAndOr{};
@@ -447,6 +470,11 @@ class MemoryContentTable
       for (auto it = base_keys.second.with_indices.begin();
            it != base_keys.second.with_indices.end();) {
         Key key = *it;
+        if (base.has_value() && other_base == base.value() &&
+            DisjointIndexedAccess(indexed_store, key.data().mem)) {
+          ++it;
+          continue;
+        }
         it = base_keys.second.with_indices.RemoveAt(it);
         TRACE(">>> Invalidating " << key.data().mem);
         Set(key, OpIndex::Invalid());
@@ -455,44 +483,29 @@ class MemoryContentTable
   }
 
   OpIndex Find(const LoadOp& load) {
-    OpIndex base = ResolveBase(load.base());
-    OptionalOpIndex index = load.index();
-    int32_t offset = load.offset;
-    uint8_t element_size_log2 = index.valid() ? load.element_size_log2 : 0;
-    uint8_t size = load.loaded_rep.SizeInBytes();
-
-    MemoryAddress mem{base, index, offset, element_size_log2, size};
-    auto key = all_keys_.find(mem);
+    auto key = all_keys_.find(AddressFor(load, load.loaded_rep));
     if (key == all_keys_.end()) return OpIndex::Invalid();
     return Get(key->second);
   }
 
   void Insert(const StoreOp& store) {
-    OpIndex base = ResolveBase(store.base());
-    OptionalOpIndex index = store.index();
-    int32_t offset = store.offset;
-    uint8_t element_size_log2 = index.valid() ? store.element_size_log2 : 0;
+    const MemoryAddress mem = AddressFor(store, store.stored_rep);
     OpIndex value = store.value();
-    uint8_t size = store.stored_rep.SizeInBytes();
 
     if (store.kind.is_immutable) {
-      InsertImmutable(base, index, offset, element_size_log2, size, value);
+      InsertImmutable(mem, value);
     } else {
-      Insert(base, index, offset, element_size_log2, size, value);
+      Insert(mem, value);
     }
   }
 
   void Insert(const LoadOp& load, OpIndex load_idx) {
-    OpIndex base = ResolveBase(load.base());
-    OptionalOpIndex index = load.index();
-    int32_t offset = load.offset;
-    uint8_t element_size_log2 = index.valid() ? load.element_size_log2 : 0;
-    uint8_t size = load.loaded_rep.SizeInBytes();
+    const MemoryAddress mem = AddressFor(load, load.loaded_rep);
 
     if (load.kind.is_immutable) {
-      InsertImmutable(base, index, offset, element_size_log2, size, load_idx);
+      InsertImmutable(mem, load_idx);
     } else {
-      Insert(base, index, offset, element_size_log2, size, load_idx);
+      Insert(mem, load_idx);
     }
   }
 
@@ -504,7 +517,9 @@ class MemoryContentTable
     uint8_t element_size_log2 = kTrustedPointerTableEntrySizeLog2;
     uint8_t size = MemoryRepresentation::UintPtr().SizeInBytes();
 
-    MemoryAddress mem{base, index, offset, element_size_log2, size};
+    MemoryAddress mem{base,   index,
+                      offset, element_size_log2,
+                      size,   MemoryAddress::BaseKind::kTrustedPointerTable};
     auto key = all_keys_.find(mem);
     if (key == all_keys_.end()) return OpIndex::Invalid();
     return Get(key->second);
@@ -517,10 +532,13 @@ class MemoryContentTable
     uint8_t element_size_log2 = kTrustedPointerTableEntrySizeLog2;
     uint8_t size = MemoryRepresentation::UintPtr().SizeInBytes();
 
+    MemoryAddress mem{base,   index,
+                      offset, element_size_log2,
+                      size,   MemoryAddress::BaseKind::kTrustedPointerTable};
     if (load.is_immutable) {
-      InsertImmutable(base, index, offset, element_size_log2, size, load_idx);
+      InsertImmutable(mem, load_idx);
     } else {
-      Insert(base, index, offset, element_size_log2, size, load_idx);
+      Insert(mem, load_idx);
     }
   }
 #endif
@@ -554,11 +572,55 @@ class MemoryContentTable
   // crbug.com/v8/14370.
   static constexpr size_t kMaxKeys = 10000;
 
-  void Insert(OpIndex base, OptionalOpIndex index, int32_t offset,
-              uint8_t element_size_log2, uint8_t size, OpIndex value) {
-    DCHECK_EQ(base, ResolveBase(base));
+  template <typename Op>
+  MemoryAddress AddressFor(const Op& op, MemoryRepresentation rep) {
+    OptionalOpIndex index = op.index();
+    return {ResolveBase(op.base()),
+            index,
+            op.offset,
+            index.valid() ? op.element_size_log2 : uint8_t{0},
+            rep.SizeInBytes(),
+            op.kind.tagged_base ? MemoryAddress::BaseKind::kTagged
+                                : MemoryAddress::BaseKind::kRaw};
+  }
 
-    MemoryAddress mem{base, index, offset, element_size_log2, size};
+  std::optional<ByteRange> ConstantIndexedRange(
+      const MemoryAddress& mem) const {
+    // Trusted pointer table keys use encoded handles as indices.
+    if (!mem.index.valid() || mem.element_size_log2 >= 63 ||
+        mem.base_kind == MemoryAddress::BaseKind::kTrustedPointerTable) {
+      return std::nullopt;
+    }
+    const auto* index = graph_.Get(mem.index.value()).TryCast<ConstantOp>();
+    if (!index || index->kind != ConstantOp::Kind::kWord64) return std::nullopt;
+
+    int64_t offset = mem.offset;
+    if (mem.base_kind == MemoryAddress::BaseKind::kTagged) {
+      offset -= kHeapObjectTag;
+    }
+    int64_t begin;
+    int64_t end;
+    if (base::bits::SignedMulOverflow64(index->signed_integral(),
+                                        int64_t{1} << mem.element_size_log2,
+                                        &begin) ||
+        base::bits::SignedAddOverflow64(begin, offset, &begin) ||
+        base::bits::SignedAddOverflow64(begin, mem.size, &end)) {
+      return std::nullopt;
+    }
+    return ByteRange{begin, end};
+  }
+
+  // Only compare ranges within a single resolved base.
+  bool DisjointIndexedAccess(const std::optional<ByteRange>& store,
+                             const MemoryAddress& mem) const {
+    if (!store) return false;
+    auto other = ConstantIndexedRange(mem);
+    return other && (store->end <= other->begin || other->end <= store->begin);
+  }
+
+  void Insert(const MemoryAddress& mem, OpIndex value) {
+    DCHECK_EQ(mem.base, ResolveBase(mem.base));
+
     TRACE("> MemoryContentTable: will insert " << mem
                                                << " with value=" << value);
     auto existing_key = all_keys_.find(mem);
@@ -583,11 +645,9 @@ class MemoryContentTable
     Set(key, value);
   }
 
-  void InsertImmutable(OpIndex base, OptionalOpIndex index, int32_t offset,
-                       uint8_t element_size_log2, uint8_t size, OpIndex value) {
-    DCHECK_EQ(base, ResolveBase(base));
+  void InsertImmutable(const MemoryAddress& mem, OpIndex value) {
+    DCHECK_EQ(mem.base, ResolveBase(mem.base));
 
-    MemoryAddress mem{base, index, offset, element_size_log2, size};
     TRACE("> MemoryContentTable: will insert immutable "
           << mem << " with value=" << value);
     auto existing_key = all_keys_.find(mem);
@@ -703,6 +763,7 @@ class MemoryContentTable
     v8::base::DoublyThreadedList<Key, OffsetListTraits>::Remove(key);
   }
 
+  const Graph& graph_;
   SparseOpIndexSnapshotTable<bool>& non_aliasing_objects_;
   SparseOpIndexSnapshotTable<MapMaskAndOr>& object_maps_;
   FixedOpIndexSidetable<Replacement>& replacements_;
@@ -751,7 +812,8 @@ class V8_EXPORT_PRIVATE LateLoadEliminationAnalyzer {
         replacements_(graph.op_id_count(), phase_zone, &graph),
         non_aliasing_objects_(phase_zone),
         object_maps_(phase_zone),
-        memory_(phase_zone, non_aliasing_objects_, object_maps_, replacements_),
+        memory_(phase_zone, graph, non_aliasing_objects_, object_maps_,
+                replacements_),
         block_to_snapshot_mapping_(graph.block_count(), phase_zone),
         predecessor_alias_snapshots_(phase_zone),
         predecessor_maps_snapshots_(phase_zone),
