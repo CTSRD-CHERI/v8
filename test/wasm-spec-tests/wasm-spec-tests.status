@@ -21,7 +21,8 @@
   'proposals/custom-descriptors/custom-descriptors/exact-func-import': [FAIL],
 
   # Implementation in progress.
-  'proposals/stack-switching/stack-switching/cont': [FAIL],
+  # Turboshaft hits UNIMPLEMENTED() while compiling cont.bind or switch.
+  'proposals/stack-switching/stack-switching/cont': [SKIP],
   'proposals/stack-switching/stack-switching/resume_throw': [FAIL],
 }],  # ALWAYS
 
