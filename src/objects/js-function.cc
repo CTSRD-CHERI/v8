@@ -683,6 +683,11 @@ void JSFunction::CreateAndAttachFeedbackVector(
       direct_handle(function->raw_feedback_cell(isolate), isolate),
       compiled_scope);
   USE(feedback_vector);
+  DCHECK_IMPLIES(V8_TARGET_CHERI_BOOL,
+                 V8_CHERI_TAG_GET(feedback_vector->ptr()));
+  DCHECK_IMPLIES(
+      V8_TARGET_CHERI_BOOL,
+      V8_CHERI_TAG_GET(function->raw_feedback_cell()->value().ptr()));
   // EnsureClosureFeedbackCellArray should handle the special case where we need
   // to allocate a new feedback cell. Please look at comment in that function
   // for more details.
