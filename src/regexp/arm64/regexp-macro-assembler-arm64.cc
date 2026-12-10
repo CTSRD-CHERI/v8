@@ -2168,7 +2168,7 @@ MemOperand RegExpMacroAssemblerARM64::capture_location(int register_index,
   if (is_int7(offset)) {
     return MemOperand(frame_pointer(), offset);
   } else {
-    __ Add(scratch, frame_pointer(), offset);
+    __ Add(scratch.C(), frame_pointer(), offset);
     return MemOperand(scratch);
   }
 }
