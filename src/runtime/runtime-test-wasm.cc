@@ -427,6 +427,39 @@ RUNTIME_FUNCTION(Runtime_IsWasmPartialOOBWriteNoop) {
   return isolate->heap()->ToBoolean(wasm::kPartialOOBWritesAreNoops);
 }
 
+// Reports whether the backing store has guard regions. Guard regions can
+// coexist with explicit checks under --wasm-enforce-bounds-checks or asm.js.
+RUNTIME_FUNCTION(Runtime_WasmMemoryHasGuardRegions) {
+  HandleScope scope(isolate);
+  if (args.length() != 1 || !IsWasmMemoryObject(args[0])) {
+    return CrashUnlessFuzzing(isolate);
+  }
+  DirectHandle<WasmMemoryObject> memory = args.at<WasmMemoryObject>(0);
+  std::shared_ptr<BackingStore> backing_store =
+      memory->array_buffer()->GetBackingStore();
+  return isolate->heap()->ToBoolean(backing_store->has_guard_regions());
+}
+
+// Reports the module's bounds-check strategy for this memory.
+// %IsWasmTrapHandlerEnabled() reports whether the handler is installed.
+RUNTIME_FUNCTION(Runtime_WasmMemoryUsesTrapHandler) {
+  HandleScope scope(isolate);
+  if (args.length() != 2 || !IsWasmInstanceObject(args[0]) || !IsSmi(args[1]) ||
+      args.smi_value_at(1) < 0) {
+    return CrashUnlessFuzzing(isolate);
+  }
+  DirectHandle<WasmInstanceObject> instance = args.at<WasmInstanceObject>(0);
+  int memory_index = args.smi_value_at(1);
+  DirectHandle<WasmTrustedInstanceData> instance_data{
+      instance->trusted_data(isolate), isolate};
+  const wasm::WasmModule* module = instance_data->module();
+  if (memory_index >= static_cast<int>(module->memories.size())) {
+    return CrashUnlessFuzzing(isolate);
+  }
+  return isolate->heap()->ToBoolean(
+      module->memories[memory_index].bounds_checks == wasm::kTrapHandler);
+}
+
 RUNTIME_FUNCTION(Runtime_GenerateWasmCompilationHints) {
   if (!v8_flags.wasm_generate_compilation_hints &&
       !v8_flags.trace_wasm_generate_compilation_hints) {

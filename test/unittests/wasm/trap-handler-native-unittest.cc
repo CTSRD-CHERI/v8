@@ -35,7 +35,8 @@
 
 #if V8_TRAP_HANDLER_SUPPORTED
 
-#if V8_HOST_ARCH_ARM64 && (!V8_OS_LINUX && !V8_OS_DARWIN && !V8_OS_WIN)
+#if V8_HOST_ARCH_ARM64 && \
+    (!V8_OS_LINUX && !V8_OS_DARWIN && !V8_OS_WIN && !V8_OS_FREEBSD)
 #error Unsupported platform
 #endif
 
@@ -87,6 +88,7 @@ class TrapHandlerTest : public TestWithIsolate,
   void SetUp() override {
     InstallFallbackHandler();
     SetupTrapHandler(GetParam());
+    // Install the handler first so AllocateWasmMemory allocates guard regions.
     backing_store_ = BackingStore::AllocateWasmMemory(
         i_isolate(), 1, 1, WasmMemoryFlag::kWasmMemory32,
         SharedFlag::kNotShared);
@@ -205,6 +207,12 @@ class TrapHandlerTest : public TestWithIsolate,
     uc->uc_mcontext.__gregs[REG_PC] = recovery_handler;
 #elif V8_OS_LINUX && V8_HOST_ARCH_X64
     uc->uc_mcontext.gregs[REG_RIP] = recovery_handler;
+#elif V8_OS_FREEBSD && V8_HOST_ARCH_ARM64
+#if defined(__CHERI_PURE_CAPABILITY__)
+    uc->uc_mcontext.mc_capregs.cap_elr = recovery_handler;
+#else
+    uc->uc_mcontext.mc_gpregs.gp_elr = recovery_handler;
+#endif
 #elif V8_OS_FREEBSD
     uc->uc_mcontext.mc_rip = recovery_handler;
 #else
@@ -301,6 +309,13 @@ TEST_P(TrapHandlerTest, TestTrapHandlerRecovery) {
   uint32_t crash_offset = __ pc_offset();
   __ testl(MemOperand(scratch, 0), Immediate(1));
   uint32_t recovery_offset = __ pc_offset();
+#elif V8_HOST_ARCH_ARM64 && defined(__CHERI_PURE_CAPABILITY__)
+  UseScratchRegisterScope temps(&masm);
+  Register scratch = temps.AcquireC();
+  __ Mov(scratch, Operand(crash_address_));
+  uint32_t crash_offset = __ pc_offset();
+  __ Ldr(scratch.W(), MemOperand(scratch));
+  uint32_t recovery_offset = __ pc_offset();
 #elif V8_HOST_ARCH_ARM64
   UseScratchRegisterScope temps(&masm);
   Register scratch = temps.AcquireX();
@@ -350,6 +365,13 @@ TEST_P(TrapHandlerTest, TestReleaseHandlerData) {
   __ Move(scratch, crash_address_, RelocInfo::NO_INFO);
   uint32_t crash_offset = __ pc_offset();
   __ testl(MemOperand(scratch, 0), Immediate(1));
+  uint32_t recovery_offset = __ pc_offset();
+#elif V8_HOST_ARCH_ARM64 && defined(__CHERI_PURE_CAPABILITY__)
+  UseScratchRegisterScope temps(&masm);
+  Register scratch = temps.AcquireC();
+  __ Mov(scratch, Operand(crash_address_));
+  uint32_t crash_offset = __ pc_offset();
+  __ Ldr(scratch.W(), MemOperand(scratch));
   uint32_t recovery_offset = __ pc_offset();
 #elif V8_HOST_ARCH_ARM64
   UseScratchRegisterScope temps(&masm);
@@ -406,6 +428,12 @@ TEST_P(TrapHandlerTest, TestCrashInWasmNoProtectedInstruction) {
   uint32_t no_crash_offset = __ pc_offset();
   __ Move(scratch, crash_address_, RelocInfo::NO_INFO);
   __ testl(MemOperand(scratch, 0), Immediate(1));
+#elif V8_HOST_ARCH_ARM64 && defined(__CHERI_PURE_CAPABILITY__)
+  UseScratchRegisterScope temps(&masm);
+  Register scratch = temps.AcquireC();
+  uint32_t no_crash_offset = __ pc_offset();
+  __ Mov(scratch, Operand(crash_address_));
+  __ Ldr(scratch.W(), MemOperand(scratch));
 #elif V8_HOST_ARCH_ARM64
   UseScratchRegisterScope temps(&masm);
   Register scratch = temps.AcquireX();

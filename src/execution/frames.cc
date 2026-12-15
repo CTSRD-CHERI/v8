@@ -3592,15 +3592,64 @@ int WasmFrame::position() const {
 
 int WasmFrame::generated_code_offset() const {
   wasm::WasmCode* code = wasm_code();
+  return code->GetSourceOffsetBefore(current_code_offset());
+}
+
+namespace {
+// Exception stack capture runs on the faulting thread.
+thread_local Address g_trap_handler_faulting_frame_fp = kNullAddress;
+thread_local int g_trap_handler_faulting_code_offset = 0;
+}  // namespace
+
+WasmFrame::ScopedTrapHandlerFaultingFrame::ScopedTrapHandlerFaultingFrame(
+    Address fp, int code_offset)
+    : previous_fp_(g_trap_handler_faulting_frame_fp),
+      previous_code_offset_(g_trap_handler_faulting_code_offset) {
+  g_trap_handler_faulting_frame_fp = fp;
+  g_trap_handler_faulting_code_offset = code_offset;
+}
+
+WasmFrame::ScopedTrapHandlerFaultingFrame::~ScopedTrapHandlerFaultingFrame() {
+  g_trap_handler_faulting_frame_fp = previous_fp_;
+  g_trap_handler_faulting_code_offset = previous_code_offset_;
+}
+
+// static
+Address WasmFrame::TrapHandlerFaultingFrameForTesting() {
+  return g_trap_handler_faulting_frame_fp;
+}
+
+// static
+int WasmFrame::TrapHandlerFaultingCodeOffsetForTesting() {
+  return g_trap_handler_faulting_code_offset;
+}
+
+int WasmFrame::raw_code_offset() const {
+  return static_cast<int>(maybe_unauthenticated_pc() -
+                          wasm_code()->instruction_start());
+}
+
+int WasmFrame::current_code_offset() const {
+  // Return the saved offset for the faulting frame. Masking the sealed PCC low
+  // bit would drop the trap return marker and make stack capture pick the
+  // previous instruction.
+  if (g_trap_handler_faulting_frame_fp == fp()) {
+    return g_trap_handler_faulting_code_offset;
+  }
+  int raw = raw_code_offset();
 #if defined(__CHERI_PURE_CAPABILITY__) && defined(__aarch64__)
   // NOTE(zyj20): Take into account that the LSB of sealed PCC is set.
-  // The resulting capability could be invalid but it won't be
-  // used as a pointer anyways.
-  int offset = static_cast<int>((pc() & ~1) - code->instruction_start());
+  // Mask it on the byte offset.
+  return raw & ~1;
 #else
-  int offset = static_cast<int>(pc() - code->instruction_start());
+  return raw;
 #endif
-  return code->GetSourceOffsetBefore(offset);
+}
+
+int WasmFrame::faulting_code_offset() const {
+  // Keep the landing pad's kProtectedInstructionReturnAddressOffset so
+  // GetSourcePositionBefore() sees the faulting instruction.
+  return raw_code_offset();
 }
 
 bool WasmFrame::is_inspectable() const { return wasm_code()->is_inspectable(); }
@@ -3614,16 +3663,7 @@ FrameSummaries WasmFrame::Summarize(bool never_allocate) const {
   // The {WasmCode*} escapes this scope via the {FrameSummary}, which is fine,
   // since this code object is part of our stack.
   wasm::WasmCode* code = wasm_code();
-#if defined(__CHERI_PURE_CAPABILITY__) && defined(__aarch64__)
-  // NOTE(zyj20): Take into account that the LSB of sealed PCC is set.
-  // The resulting capability could be invalid but it won't be
-  // used as a pointer anyways.
-  int offset = static_cast<int>((maybe_unauthenticated_pc() & ~1) -
-                                code->instruction_start());
-#else
-  int offset =
-      static_cast<int>(maybe_unauthenticated_pc() - code->instruction_start());
-#endif
+  int offset = current_code_offset();
   Handle<WasmTrustedInstanceData> instance_data{trusted_instance_data(),
                                                 isolate()};
   // Push regular non-inlined summary.

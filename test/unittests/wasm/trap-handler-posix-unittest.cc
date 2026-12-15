@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 #include "include/v8-initialization.h"
+#include "src/base/logging.h"
+#include "src/base/page-allocator.h"
 #include "src/base/platform/memory-protection-key.h"
 #include "src/trap-handler/trap-handler.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -16,7 +18,27 @@ namespace {
 
 #if V8_TRAP_HANDLER_SUPPORTED
 
-void CrashOnPurpose() { *reinterpret_cast<volatile int*>(42); }
+void CrashOnPurpose() {
+#if V8_TARGET_CHERI
+  // This test registers a SIGSEGV handler. Address 42 is untagged on CHERI and
+  // would raise SIGPROT, so fault on the inaccessible second page of a
+  // reservation using a valid read/write capability. v8_unittests runs without
+  // a v8::Platform, so use a local PageAllocator.
+  v8::base::PageAllocator allocator;
+  const size_t page_size = allocator.AllocatePageSize();
+  void* reservation = allocator.AllocatePages(nullptr, 2 * page_size, page_size,
+                                              v8::PageAllocator::kNoAccess,
+                                              v8::PageAllocator::kReadWrite);
+  CHECK_NOT_NULL(reservation);
+  CHECK(allocator.SetPermissions(reservation, page_size,
+                                 v8::PageAllocator::kReadWrite,
+                                 v8::PageAllocator::kReadWrite));
+  *reinterpret_cast<volatile int*>(reinterpret_cast<uint8_t*>(reservation) +
+                                   page_size);
+#else
+  *reinterpret_cast<volatile int*>(42);
+#endif
+}
 
 // When using V8::RegisterDefaultSignalHandler, we save the old one to fall back
 // on if V8 doesn't handle the signal. This allows tools like ASan to register a

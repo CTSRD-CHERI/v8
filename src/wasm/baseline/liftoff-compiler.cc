@@ -3752,8 +3752,9 @@ class LiftoffCompiler {
         // Bounds check `index` against `max_mem_size - end_offset`, such that
         // at runtime `index + end_offset` will be < `max_mem_size`, where the
         // trap handler can handle out-of-bound accesses.
-        __ set_trap_on_oob_mem64(index_ptrsize, kMaxMemory64Size - end_offset,
-                                 trap.label());
+        __ set_trap_on_oob_mem64(
+            index_ptrsize, static_cast<uint64_t>(kMaxMemory64Size - end_offset),
+            trap.label());
       }
 #else
       CHECK(!memory->is_memory64());

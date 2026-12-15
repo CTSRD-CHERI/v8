@@ -1377,6 +1377,31 @@ class WasmFrame : public TypedFrame {
   bool at_to_number_conversion() const;
   // Generated code byte offset in the function.
   int generated_code_offset() const;
+  // Byte offset of the faulting instruction, including the
+  // protected-instruction return-address marker.
+  int faulting_code_offset() const;
+
+  // Overrides the faulting frame's code offset during exception stack capture
+  // so Summarize() reports the faulting instruction. Restores the previous
+  // value on scope exit.
+  class V8_NODISCARD ScopedTrapHandlerFaultingFrame {
+   public:
+    V8_EXPORT_PRIVATE ScopedTrapHandlerFaultingFrame(Address fp,
+                                                     int code_offset);
+    V8_EXPORT_PRIVATE ~ScopedTrapHandlerFaultingFrame();
+    ScopedTrapHandlerFaultingFrame(const ScopedTrapHandlerFaultingFrame&) =
+        delete;
+    ScopedTrapHandlerFaultingFrame& operator=(
+        const ScopedTrapHandlerFaultingFrame&) = delete;
+
+   private:
+    Address previous_fp_;
+    int previous_code_offset_;
+  };
+
+  // Test-only accessors for the faulting-frame override state.
+  V8_EXPORT_PRIVATE static Address TrapHandlerFaultingFrameForTesting();
+  V8_EXPORT_PRIVATE static int TrapHandlerFaultingCodeOffsetForTesting();
   bool is_inspectable() const;
 
   FrameSummaries Summarize(bool never_allocate = false) const override;
@@ -1395,6 +1420,12 @@ class WasmFrame : public TypedFrame {
 
  private:
   friend class StackFrameIteratorBase;
+  // Byte offset of the current PC. On Morello purecap this masks the sealed
+  // PCC low bit, except for the faulting frame where the trap return marker is
+  // kept.
+  int current_code_offset() const;
+  // Byte offset of the current PC before Morello purecap masking.
+  int raw_code_offset() const;
   Tagged<WasmModuleObject> module_object() const;
 };
 

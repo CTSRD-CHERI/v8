@@ -35,6 +35,10 @@ CodeProtectionInfoListEntry* gCodeObjects = nullptr;
 SandboxRecord* gSandboxRecordsHead = nullptr;
 std::atomic_size_t gRecoveredTrapCount = {0};
 std::atomic<uintptr_t> gLandingPad = {0};
+// The signal handler reads the landing pad, so the atomic must be lock-free
+// even when uintptr_t is a 16-byte capability on Morello purecap.
+static_assert(std::atomic<uintptr_t>::is_always_lock_free,
+              "trap-handler landing pad atomic must be lock-free");
 
 #if !defined(__cpp_lib_atomic_value_initialization) || \
     __cpp_lib_atomic_value_initialization < 201911L
