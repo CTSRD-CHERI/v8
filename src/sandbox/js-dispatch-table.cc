@@ -86,7 +86,7 @@ void JSDispatchTable::InitializePreAllocatedEntry(Space* space,
   DCHECK(at(index).IsFreelistEntry());
   CFIMetadataWriteScope write_scope(
       "JSDispatchTable initialize pre-allocated entry");
-  at(index).MakeJSDispatchEntry(code.address(), code->instruction_start(),
+  at(index).MakeJSDispatchEntry(code.address(), code->callable_entry(),
                                 parameter_count, space->allocate_black());
 }
 

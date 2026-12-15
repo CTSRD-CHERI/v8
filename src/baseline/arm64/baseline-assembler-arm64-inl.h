@@ -580,7 +580,7 @@ void BaselineAssembler::Switch(Register reg, int case_value_base,
   Register temp = scope.AcquireScratch();
   Label table;
   JumpIf(kUnsignedGreaterThanEqual, reg, num_labels, &fallthrough);
-  __ Adr(temp, &table);
+  __ AdrCodeTarget(temp, &table);
   int entry_size_log2 = 2;
 #ifdef V8_ENABLE_CONTROL_FLOW_INTEGRITY
   ++entry_size_log2;  // Account for BTI.
@@ -590,7 +590,6 @@ void BaselineAssembler::Switch(Register reg, int case_value_base,
 #endif
   constexpr int instructions_per_label = 1 + instructions_per_jump_target;
   __ Add(temp, temp, Operand(reg, UXTW, entry_size_log2));
-  __ PrepareC64Jump(temp);
   __ Br(temp);
   {
     const int instruction_count =

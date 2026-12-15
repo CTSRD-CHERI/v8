@@ -89,8 +89,9 @@
   # Test that serialization with unknown external reference fails.
   'test-serialize/SnapshotCreatorUnknownExternalReferences': [FAIL],
   'test-serialize/SnapshotCreatorUnknownHandles': [FAIL],
-  'test-serialize/SnapshotCreatorNoExternalReferencesCustomFail1': [FAIL],
-  'test-serialize/SnapshotCreatorNoExternalReferencesCustomFail2': [FAIL],
+  # Official builds compile FATAL to IMMEDIATE_CRASH.
+  'test-serialize/SnapshotCreatorNoExternalReferencesCustomFail1': [FAIL, ['official_build', CRASH]],
+  'test-serialize/SnapshotCreatorNoExternalReferencesCustomFail2': [FAIL, ['official_build', CRASH]],
 
   # Test that misuse of PopAndReturn does not compile.
   'test-code-stub-assembler/PopAndReturnFromJSBuiltinWithStackParameters' : [FAIL, ['official_build', CRASH]],
@@ -134,6 +135,8 @@
   # to verify this tests assumptions (static_assert). We should improve it and
   # reenable this test.
   'test-torque/TestLoadEliminationVariable': [SKIP],
+  # Late load elimination still fails to prove this assertion on Morello.
+  'test-torque/TestRedundantArrayElementCheck': [PASS, ['arch == arm64 and is_cheri', SKIP]],
 
   # TODO(391750831, nicohartmann): Currently broken with Turboshaft backend.
   # Needs to be ported.

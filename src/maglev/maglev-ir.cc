@@ -4729,7 +4729,9 @@ void ExtendPropertiesBackingStore::GenerateCode(MaglevAssembler* masm,
               result_reg.code() == old_property_array.code()
           ? ToCapabilityRegister(temps.Acquire())
           : result_reg;
-  Register scratch = temps.Acquire();
+  // scratch holds tagged values (property array elements), so it must be a
+  // capability register.
+  Register scratch = ToCapabilityRegister(temps.Acquire());
   DCHECK(!AreAliased(object, old_property_array, new_property_array, scratch));
 
   int new_length = old_length_ + JSObject::kFieldsAdded;
@@ -4744,7 +4746,7 @@ void ExtendPropertiesBackingStore::GenerateCode(MaglevAssembler* masm,
     snapshot.live_tagged_registers.set(object);
     snapshot.live_tagged_registers.set(old_property_array);
 
-    Register size_in_bytes = scratch;
+    Register size_in_bytes = scratch.X();
     __ Move(size_in_bytes, PropertyArray::SizeFor(new_length));
     __ Allocate(snapshot, new_property_array, size_in_bytes,
                 AllocationType::kYoung);

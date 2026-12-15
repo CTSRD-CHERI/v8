@@ -1478,7 +1478,7 @@ void LiftoffAssembler::AtomicExchangeTaggedPointer(
   JumpIfSmi(value.gp(), &exit);
   CheckPageFlag(dst_addr, MemoryChunk::kPointersFromHereAreInterestingMask,
                 kZero, &exit);
-  CheckPageFlag(value.gp(), MemoryChunk::kPointersToHereAreInterestingMask,
+  CheckPageFlag(value.gp().C(), MemoryChunk::kPointersToHereAreInterestingMask,
                 kZero, &exit);
   // TODO(mliedtke): It would be great to reuse this calculation from the
   // liftoff::CalculateActualAddress above.
@@ -1606,8 +1606,8 @@ void LiftoffAssembler::AtomicCompareExchangeTaggedPointer(
   JumpIfSmi(new_value.gp(), &exit);
   CheckPageFlag(dst_addr, MemoryChunk::kPointersFromHereAreInterestingMask,
                 kZero, &exit);
-  CheckPageFlag(new_value.gp(), MemoryChunk::kPointersToHereAreInterestingMask,
-                kZero, &exit);
+  CheckPageFlag(new_value.gp().C(),
+                MemoryChunk::kPointersToHereAreInterestingMask, kZero, &exit);
   UseScratchRegisterScope temps(this);
   Operand offset_op = offset_reg.is_valid() ? Operand(offset_reg.W(), UXTW)
                                             : Operand(offset_imm);

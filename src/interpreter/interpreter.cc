@@ -123,7 +123,7 @@ void Interpreter::SetBytecodeHandler(Bytecode bytecode,
   DCHECK(!handler->has_instruction_stream());
   DCHECK(handler->kind() == CodeKind::BYTECODE_HANDLER);
   size_t index = GetDispatchTableIndex(bytecode, operand_scale);
-  dispatch_table_[index] = handler->instruction_start();
+  dispatch_table_[index] = handler->callable_entry();
 }
 
 // static
@@ -368,6 +368,7 @@ void Interpreter::Initialize() {
   DirectHandle<Code> code = BUILTIN_CODE(isolate_, InterpreterEntryTrampoline);
   DCHECK(builtins->is_initialized());
   DCHECK(!code->has_instruction_stream());
+  // Interpreter re-entry derives an interior target from this code mapping.
   interpreter_entry_trampoline_instruction_start_ = code->instruction_start();
 
   // Initialize the dispatch table with pointers to IllegalHandler.
@@ -379,7 +380,7 @@ void Interpreter::Initialize() {
   Tagged<Code> illegal_bytecode_handler =
       builtins->code(Builtin::kIllegalHandler);
   for (int i = 0; i < kDispatchTableSize; ++i) {
-    dispatch_table_[i] = illegal_bytecode_handler->instruction_start();
+    dispatch_table_[i] = illegal_bytecode_handler->callable_entry();
   }
 
   ForEachBytecode([=, this](Bytecode bytecode, OperandScale operand_scale) {

@@ -234,6 +234,10 @@ std::atomic<const uint8_t*> current_embedded_blob_code_nonsentry_(nullptr);
 std::atomic<uint32_t> current_embedded_blob_code_size_(0);
 std::atomic<const uint8_t*> current_embedded_blob_data_(nullptr);
 std::atomic<uint32_t> current_embedded_blob_data_size_(0);
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+// The binary blob can outlive replacements of the current embedded blob.
+std::atomic<const uint8_t*> default_embedded_blob_code_nonsentry_(nullptr);
+#endif
 
 // The various workflows around embedded snapshots are fairly complex. We need
 // to support plain old snapshot builds, nosnap builds, and the requirements of
@@ -341,6 +345,18 @@ bool Isolate::CurrentEmbeddedBlobIsBinaryEmbedded() {
   return code == DefaultEmbeddedBlobCode();
 }
 
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+Address Isolate::EmbeddedBuiltinInstructionStart(Address entry) {
+  CHECK(V8_CHERI_TAG_GET(entry));
+  const uint8_t* code =
+      default_embedded_blob_code_nonsentry_.load(std::memory_order_relaxed);
+  CHECK_NOT_NULL(code);
+  const ptraddr_t offset = InstructionAddress(entry) - V8_CHERI_ADDR_GET(code);
+  CHECK_LT(offset, DefaultEmbeddedBlobCodeSize());
+  return reinterpret_cast<Address>(code + offset);
+}
+#endif
+
 void Isolate::SetEmbeddedBlob(const uint8_t* code, uint32_t code_size,
                               const uint8_t* data, uint32_t data_size) {
   CHECK_NOT_NULL(code);
@@ -352,8 +368,7 @@ void Isolate::SetEmbeddedBlob(const uint8_t* code, uint32_t code_size,
   if (V8_CHERI_SEALED(code)) {
     embedded_blob_code_nonsentry_ =
         reinterpret_cast<const uint8_t*>(V8_CHERI_ADDR_SET(
-            V8_CHERI_PCC,
-            static_cast<ptraddr_t>(reinterpret_cast<uintptr_t>(code))));
+            V8_CHERI_PCC, InstructionAddress(reinterpret_cast<Address>(code))));
   } else {
     embedded_blob_code_nonsentry_ = embedded_blob_code_;
   }
@@ -361,6 +376,12 @@ void Isolate::SetEmbeddedBlob(const uint8_t* code, uint32_t code_size,
                 V8_CHERI_TAG_GET(embedded_blob_code_nonsentry_));
   CHECK_IMPLIES(V8_CHERI_PURECAP_BOOL,
                 !V8_CHERI_SEALED(embedded_blob_code_nonsentry_));
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  if (code == DefaultEmbeddedBlobCode()) {
+    default_embedded_blob_code_nonsentry_.store(embedded_blob_code_nonsentry_,
+                                                std::memory_order_relaxed);
+  }
+#endif
   embedded_blob_code_size_ = code_size;
   embedded_blob_data_ = data;
   embedded_blob_data_size_ = data_size;
@@ -2452,6 +2473,27 @@ Tagged<Object> Isolate::ReThrow(Tagged<Object> exception,
   return ReThrow(exception);
 }
 
+#ifdef V8_ENABLE_SPARKPLUG_PLUS
+// static
+Address Isolate::GetBaselineCallPc(Isolate* isolate) {
+  const Address entry = c_entry_fp(isolate->thread_local_top());
+  Address* pc_address =
+      reinterpret_cast<Address*>(entry + ExitFrameConstants::kCallerPCOffset);
+  const Address return_pc = StackFrame::ReadPC(pc_address);
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  Tagged<Code> code = isolate->heap()->FindCodeForInnerPointer(return_pc);
+  DCHECK_EQ(code->kind(), CodeKind::BASELINE);
+  const int return_offset =
+      code->GetOffsetFromInstructionStart(isolate, return_pc);
+  DCHECK_GE(return_offset, Assembler::kCallTargetAddressOffset);
+  return code->instruction_start() +
+         (return_offset - Assembler::kCallTargetAddressOffset);
+#else
+  return return_pc - Assembler::kCallTargetAddressOffset;
+#endif
+}
+#endif  // V8_ENABLE_SPARKPLUG_PLUS
+
 Tagged<Object> Isolate::UnwindAndFindHandler() {
   // TODO(v8:12676): Fix gcmole failures in this function.
   DisableGCMole no_gcmole;
@@ -2469,25 +2511,22 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
                           Address handler_fp, int num_frames_above_handler) {
     // Store information to be consumed by the CEntry.
     thread_local_top()->pending_handler_context_ = context;
-#if defined(__CHERI_PURE_CAPABILITY__) && defined(V8_TARGET_ARCH_ARM64)
-    if (V8_CHERI_SEALED(instruction_start)) {
-      // Ensure the tag wasn't invalidated for some reason.
-      CHECK(V8_CHERI_TAG_GET(instruction_start));
-      DCHECK(V8_CHERI_INBOUNDS(
-          V8_CHERI_PCC,
-          V8_CHERI_ADDR_GET(reinterpret_cast<void*>(instruction_start))));
-      instruction_start = reinterpret_cast<Address>(V8_CHERI_ADDR_SET(
-          V8_CHERI_PCC, static_cast<ptraddr_t>(instruction_start)));
-      thread_local_top()->pending_handler_entrypoint_ =
-          V8_CHERI_TO_SENTRY((instruction_start + handler_offset) | 1);
-    } else {
-      thread_local_top()->pending_handler_entrypoint_ =
-          (instruction_start + handler_offset) | 1;
+    Address entry = instruction_start + handler_offset;
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+    // Embedded handlers use the blob's unsealed mapping. Set the C64 bit
+    // before sealing the entry.
+    entry = CodeEntrypointFromInstructionStart(entry);
+    if (embedded_blob_code() != nullptr) {
+      EmbeddedData blob = EmbeddedData::FromBlobForPc(this, instruction_start);
+      if (V8_CHERI_SEALED(blob.code()) &&
+          blob.IsInCodeRange(instruction_start)) {
+        DCHECK(blob.IsInCodeRange(entry));
+        entry = V8_CHERI_TO_SENTRY(entry);
+      }
     }
-#else   // !(__CHERI_PURE_CAPABILITY__ && V8_TARGET_ARCH_ARM64)
-    thread_local_top()->pending_handler_entrypoint_ =
-        instruction_start + handler_offset;
-#endif  // __CHERI_PURE_CAPABILITY__ && V8_TARGET_ARCH_ARM64
+    DCHECK(V8_CHERI_TAG_GET(entry));
+#endif
+    thread_local_top()->pending_handler_entrypoint_ = entry;
     thread_local_top()->pending_handler_constant_pool_ = constant_pool_address;
     thread_local_top()->pending_handler_fp_ = handler_fp;
     thread_local_top()->pending_handler_sp_ = handler_sp;
@@ -2619,14 +2658,8 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
 
         // Jump directly to the optimized frames return, to immediately fall
         // into the deoptimizer.
-#ifdef __CHERI_PURE_CAPABILITY__
         const int offset =
-            static_cast<int>((frame->pc() & ~1) - code->instruction_start());
-        DCHECK(IsAligned(offset, kInt32Size));
-#else
-        const int offset =
-            static_cast<int>(frame->pc() - code->instruction_start());
-#endif
+            code->GetOffsetFromInstructionStart(this, frame->pc());
 
         // Compute the stack pointer from the frame pointer. This ensures that
         // argument slots on the stack are dropped as returning would.
@@ -2692,13 +2725,9 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
         Tagged<Code> code = frame->LookupCode();
         HandlerTable table(code);
         Address instruction_start = code->instruction_start();
-#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
         // Account for the C64 bit.
         int return_offset =
-            static_cast<int>(frame->pc() - 1 - instruction_start);
-#else
-        int return_offset = static_cast<int>(frame->pc() - instruction_start);
-#endif
+            code->GetOffsetFromInstructionStart(this, frame->pc());
         int handler_offset = table.LookupReturn(return_offset);
         DCHECK_NE(-1, handler_offset);
         // Compute the stack pointer from the frame pointer. This ensures that
@@ -2781,7 +2810,7 @@ Tagged<Object> Isolate::UnwindAndFindHandler() {
           // If the target code is lazy deoptimized, we jump to the original
           // return address, but we make a note that we are throwing, so
           // that the deoptimizer can do the right thing.
-          offset = static_cast<int>(frame->pc() - code->instruction_start());
+          offset = code->GetOffsetFromInstructionStart(this, frame->pc());
           set_deoptimizer_lazy_throw(true);
         }
 
@@ -4126,6 +4155,9 @@ void Isolate::SwitchStacks(wasm::StackMemory* from, wasm::StackMemory* to,
 
   from->jmpbuf()->state = new_state_of_old_stack;
   if constexpr (new_state_of_old_stack != wasm::JumpBuffer::Retired) {
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+    DCHECK(V8_CHERI_IS_CODE_ENTRY(pc));
+#endif
     from->jmpbuf()->sp = sp;
     from->jmpbuf()->fp = fp;
     from->jmpbuf()->pc = pc;
@@ -5435,10 +5467,9 @@ void FinalizeBuiltinCodeObjects(Isolate* isolate) {
     // Note that `old_code.instruction_start` might point to `old_code`'s
     // InstructionStream which might be GCed once we replace the old code
     // with the new code.
-    Address instruction_start = d.InstructionStartOf(builtin);
+    Address entry = d.InstructionEntrypointOf(builtin);
     DirectHandle<Code> new_code =
-        isolate->factory()->NewCodeObjectForEmbeddedBuiltin(old_code,
-                                                            instruction_start);
+        isolate->factory()->NewCodeObjectForEmbeddedBuiltin(old_code, entry);
 
     // From this point onwards, the old builtin code object is unreachable and
     // will be collected by the next GC.

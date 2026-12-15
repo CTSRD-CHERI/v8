@@ -161,15 +161,13 @@ class ValueNumberingReducer : public Next {
       // RetainOp has CanWrite property but doesn't actually write.
       return;
     }
-    if (std::optional<OpEffects> effects = Op::EffectsIfStatic()) {
-      if (effects.value().can_write()) {
-        current_epoch_++;
-      }
-    } else {
-      const Op& op = Asm().Get(idx).template Cast<Op>();
-      if (op.Effects().can_write()) {
-        current_epoch_++;
-      }
+    const std::optional<OpEffects> static_effects = Op::EffectsIfStatic();
+    const OpEffects effects =
+        static_effects ? *static_effects
+                       : Asm().Get(idx).template Cast<Op>().Effects();
+    if (effects.can_write()) ++current_epochs_.memory;
+    if constexpr (V8_TARGET_CHERI_BOOL) {
+      if (effects.can_allocate) ++current_epochs_.gc;
     }
   }
 
@@ -184,17 +182,18 @@ class ValueNumberingReducer : public Next {
   void RecordOldEpochAndSetNew(Block* block) {
     // Recording epoch for previous block.
     if (current_block_ != nullptr) {
-      block_end_epochs_[current_block_->index()] = current_epoch_;
+      block_end_epochs_[current_block_->index()] = current_epochs_;
     }
 
-    int max_predecessor_epoch = 0;
+    current_epochs_ = {};
     for (Block* pred : block->Predecessors()) {
-      if (block_end_epochs_[pred->index()] != 0) {
-        max_predecessor_epoch = std::max<int>(max_predecessor_epoch,
-                                              block_end_epochs_[pred->index()]);
+      const Epochs& pred_epochs = block_end_epochs_[pred->index()];
+      current_epochs_.memory =
+          std::max(current_epochs_.memory, pred_epochs.memory);
+      if constexpr (V8_TARGET_CHERI_BOOL) {
+        current_epochs_.gc = std::max(current_epochs_.gc, pred_epochs.gc);
       }
     }
-    current_epoch_ = max_predecessor_epoch;
     current_block_ = block;
 
     if (block->IsLoop()) {
@@ -202,7 +201,8 @@ class ValueNumberingReducer : public Next {
       // an epoch check. So, we increment the current_epoch, thus guaranteeing
       // that we won't replace any CanRead operation in the loop by an operation
       // from before the loop.
-      current_epoch_++;
+      ++current_epochs_.memory;
+      if constexpr (V8_TARGET_CHERI_BOOL) ++current_epochs_.gc;
     }
   }
 
@@ -226,14 +226,19 @@ class ValueNumberingReducer : public Next {
 
   template <class Op>
   bool WillGVNOp(const Op& op) {
-    Entry* entry = Find(op);
+    Entry* entry = Find(op, EpochFor(op));
     return !entry->IsEmpty();
   }
 
   ScopeCounter* gvn_disabled_scope() { return &disabled_scope_; }
 
  private:
-  static constexpr int kMaxEpoch = std::numeric_limits<int>::max();
+  static constexpr int kNoEpoch = -1;
+
+  struct Epochs {
+    int memory = 0;
+    int gc = 0;
+  };
 
   // TODO(dmercadier): Once the mapping from Operations to Blocks has been added
   // to turboshaft, remove the `block` field from the `Entry` structure.
@@ -242,7 +247,7 @@ class ValueNumberingReducer : public Next {
     BlockIndex block;
     size_t hash = 0;
     Entry* depth_neighboring_entry = nullptr;
-    int epoch = kMaxEpoch;
+    int epoch = kNoEpoch;
 
     bool IsEmpty() const { return hash == 0; }
   };
@@ -266,6 +271,11 @@ class ValueNumberingReducer : public Next {
       // GVNing DeoptimizeIf even though its effect would otherwise prevent it.
       return true;
     }
+    if constexpr (V8_TARGET_CHERI_BOOL && std::is_same_v<Op, TaggedBitcastOp>) {
+      // Heap-pointer casts use the GC epoch so they can share a base across
+      // stores that cannot trigger GC.
+      return true;
+    }
     return CanGVN(op.Effects());
   }
 
@@ -282,12 +292,13 @@ class ValueNumberingReducer : public Next {
     }
     RehashIfNeeded();
 
+    const int epoch = EpochFor(op);
     size_t hash;
-    Entry* entry = Find(op, &hash);
+    Entry* entry = Find(op, epoch, &hash);
     if (entry->IsEmpty()) {
       // {op} is not present in the state, inserting it.
       *entry = Entry{op_idx, Asm().current_block()->index(), hash,
-                     depths_heads_.back(), current_epoch_};
+                     depths_heads_.back(), epoch};
       depths_heads_.back() = entry;
       ++entry_count_;
       return op_idx;
@@ -300,19 +311,25 @@ class ValueNumberingReducer : public Next {
   }
 
   template <class Op>
-  bool NeedsEpochCheck(const Op& op) {
+  int EpochFor(const Op& op) {
+    if constexpr (V8_TARGET_CHERI_BOOL && std::is_same_v<Op, TaggedBitcastOp>) {
+      if (op.kind == TaggedBitcastOp::Kind::kHeapObject ||
+          op.kind == TaggedBitcastOp::Kind::kAny) {
+        return current_epochs_.gc;
+      }
+    }
     if constexpr (std::is_same_v<Op, LoadOp>) {
       // Immutable loads don't need epoch check.
-      return !op.template Cast<LoadOp>().kind.is_immutable;
+      return op.kind.is_immutable ? kNoEpoch : current_epochs_.memory;
     }
-    return op.Effects().can_read_mutable_memory();
+    return op.Effects().can_read_mutable_memory() ? current_epochs_.memory
+                                                  : kNoEpoch;
   }
 
   template <class Op>
-  Entry* Find(const Op& op, size_t* hash_ret = nullptr) {
-    bool needs_epoch_check = NeedsEpochCheck(op);
+  Entry* Find(const Op& op, int epoch, size_t* hash_ret = nullptr) {
     constexpr bool same_block_only = std::is_same_v<Op, PhiOp>;
-    size_t hash = ComputeHash<same_block_only>(op, needs_epoch_check);
+    size_t hash = ComputeHash<same_block_only>(op, epoch);
     size_t start_index = hash & mask_;
     for (size_t i = start_index;; i = NextEntryIndex(i)) {
       Entry& entry = table_[i];
@@ -327,8 +344,7 @@ class ValueNumberingReducer : public Next {
         if (entry_op.Is<Op>() &&
             (!same_block_only ||
              entry.block == Asm().current_block()->index()) &&
-            (!needs_epoch_check || (current_epoch_ == entry.epoch)) &&
-            entry_op.Cast<Op>().EqualsForGVN(op)) {
+            epoch == entry.epoch && entry_op.Cast<Op>().EqualsForGVN(op)) {
           return &entry;
         }
       }
@@ -409,14 +425,12 @@ class ValueNumberingReducer : public Next {
   }
 
   template <bool same_block_only, class Op>
-  size_t ComputeHash(const Op& op, bool needs_epoch_check) {
+  size_t ComputeHash(const Op& op, int epoch) {
     size_t hash = op.hash_value();
     if (same_block_only) {
       hash = fast_hash_combine(Asm().current_block()->index(), hash);
     }
-    if (needs_epoch_check) {
-      hash = fast_hash_combine(current_epoch_, hash);
-    }
+    if (epoch != kNoEpoch) hash = fast_hash_combine(epoch, hash);
     if (V8_UNLIKELY(hash == 0)) return 1;
     return hash;
   }
@@ -439,10 +453,10 @@ class ValueNumberingReducer : public Next {
   size_t entry_count_ = 0;
   ZoneVector<Entry*> depths_heads_{Asm().phase_zone()};
   ScopeCounter disabled_scope_;
-  int current_epoch_ = 0;
+  Epochs current_epochs_;
 
   Block* current_block_ = nullptr;
-  GrowingBlockSidetable<int> block_end_epochs_;
+  GrowingBlockSidetable<Epochs> block_end_epochs_;
 };
 
 }  // namespace turboshaft

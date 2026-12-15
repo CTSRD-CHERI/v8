@@ -1,0 +1,15 @@
+# Copyright 2026 the V8 project authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+declare_args() {
+  # If snapshot_remote_host is defined, run generated snapshots and
+  # mkgrokdump on a remote runner using SSH.
+  # The format of a valid input to snapshot_remote_host is "username@host".
+  # snapshot_remote_port is the SSH port and snapshot_remote_sshkey is the
+  # path to the SSH key file.
+  snapshot_remote_host = ""
+  snapshot_remote_port = ""
+  snapshot_remote_sshkey = ""
+  snapshot_remote_dir = ""
+}

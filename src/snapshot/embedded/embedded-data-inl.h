@@ -14,24 +14,18 @@ namespace internal {
 Address EmbeddedData::InstructionStartOf(Builtin builtin) const {
   DCHECK(Builtins::IsBuiltinId(builtin));
   const struct LayoutDescription& desc = LayoutDescription(builtin);
-  const uint8_t* raw_code = RawCode();
-#if defined(__CHERI_PURE_CAPABILITY__) && defined(__aarch64__)
-  const uint8_t* result = reinterpret_cast<const uint8_t*>(
-      V8_CHERI_SEALED(code_)
-          ? V8_CHERI_TO_SENTRY(
-                reinterpret_cast<Address>(raw_code + desc.instruction_offset) |
-                1)
-          : reinterpret_cast<Address>(raw_code + desc.instruction_offset));
-#else
-  const uint8_t* result =
-      V8_CHERI_SEALED(code_)
-          ? V8_CHERI_TO_SENTRY(raw_code + desc.instruction_offset)
-          : raw_code + desc.instruction_offset;
-#endif
+  const uint8_t* result = RawCode() + desc.instruction_offset;
   DCHECK_IMPLIES(V8_CHERI_PURECAP_BOOL, V8_CHERI_TAG_GET(result));
-  DCHECK_LT(result, code_ + code_size_);
   DCHECK_LT(result, code_nonsentry_ + code_size_);
   return reinterpret_cast<Address>(result);
+}
+
+Address EmbeddedData::InstructionEntrypointOf(Builtin builtin) const {
+  Address entry =
+      CodeEntrypointFromInstructionStart(InstructionStartOf(builtin));
+  if (V8_CHERI_SEALED(code_)) entry = V8_CHERI_TO_SENTRY(entry);
+  DCHECK_IMPLIES(V8_CHERI_PURECAP_BOOL, V8_CHERI_TAG_GET(entry));
+  return entry;
 }
 
 Address EmbeddedData::InstructionEndOf(Builtin builtin) const {
@@ -39,7 +33,7 @@ Address EmbeddedData::InstructionEndOf(Builtin builtin) const {
   const struct LayoutDescription& desc = LayoutDescription(builtin);
   const uint8_t* result =
       RawCode() + desc.instruction_offset + desc.instruction_length;
-  DCHECK_LT(result, code_ + code_size_);
+  DCHECK_LT(result, code_nonsentry_ + code_size_);
   return reinterpret_cast<Address>(result);
 }
 
@@ -64,7 +58,7 @@ Address EmbeddedData::InstructionStartOfBytecodeHandlers() const {
 Address EmbeddedData::InstructionEndOfBytecodeHandlers() const {
   static_assert(Builtins::kBytecodeHandlersAreSortedLast);
   // Note this also includes trailing padding, but that's fine for our purposes.
-  return reinterpret_cast<Address>(code_ + code_size_);
+  return reinterpret_cast<Address>(code_nonsentry_ + code_size_);
 }
 
 uint32_t EmbeddedData::PaddedInstructionSizeOf(Builtin builtin) const {

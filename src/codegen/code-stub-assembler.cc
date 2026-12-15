@@ -18810,8 +18810,8 @@ TNode<Code> CodeStubAssembler::GetSharedFunctionInfoCode(
 }
 // LINT.ThenChange(/src/objects/shared-function-info.cc:GetSharedFunctionInfoCode)
 
-TNode<RawPtrT> CodeStubAssembler::LoadCodeInstructionStart(
-    TNode<Code> code, CodeEntrypointTag tag) {
+TNode<RawPtrT> CodeStubAssembler::LoadCodeEntrypoint(TNode<Code> code,
+                                                     CodeEntrypointTag tag) {
 #ifdef V8_ENABLE_SANDBOX
   // In this case, the entrypoint is stored in the code pointer table entry
   // referenced via the Code object's 'self' indirect pointer.

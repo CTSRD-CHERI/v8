@@ -650,7 +650,7 @@ void WasmTableObject::UpdateDispatchTable(
 #endif
 
   if (wrapper_handle->has_code()) {
-    DCHECK_EQ(wrapper_handle->code()->instruction_start(), call_target);
+    DCHECK_EQ(wrapper_handle->code()->callable_entry(), call_target);
   } else {
     // We still don't have a compiled wrapper. Allocate a new import_data
     // so we can store the proper call_origin for later wrapper tier-up.

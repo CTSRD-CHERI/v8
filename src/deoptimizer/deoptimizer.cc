@@ -48,29 +48,13 @@ namespace internal {
 
 namespace {
 
-// FIXME(cheri): When we have sentries from many sources, this won't be
-// reliable.
-intptr_t DeoptPc(Address start, int64_t offset) {
-  // The result is a branch or return target, so it must request C64 state: bit
-  // 0 of the value. ORing it in keeps the tag only while the capability is
-  // unsealed, so the sealed case sets it on the address before sealing.
-  Address pc = start + offset;
+intptr_t DeoptPc(Tagged<Code> code, int64_t offset) {
+  Address start = code->instruction_start();
+  Address pc = CodeEntrypointFromInstructionStart(start + offset);
 #if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
-  if (V8_CHERI_SEALED(start)) {
-    DCHECK(V8_CHERI_TAG_GET(start));
-    ptraddr_t addr = static_cast<ptraddr_t>(pc) | 1;
-#ifdef __CHERI_PURE_CAPABILITY__
-    // This assumes the code point is inside PCC's bounds, which is not
-    // established for JIT code; see the FIXME in Code::instruction_end().
-    DCHECK(V8_CHERI_INBOUNDS(V8_CHERI_PCC, addr));
+  if (V8_CHERI_SEALED(code->callable_entry())) pc = V8_CHERI_TO_SENTRY(pc);
+  DCHECK(V8_CHERI_TAG_GET(pc));
 #endif
-    pc = reinterpret_cast<Address>(
-        V8_CHERI_TO_SENTRY(V8_CHERI_ADDR_SET(V8_CHERI_PCC, addr)));
-  } else {
-    pc |= 1;
-  }
-#endif
-  DCHECK_IMPLIES(V8_CHERI_PURECAP_BOOL, V8_CHERI_TAG_GET(pc));
   return static_cast<intptr_t>(pc);
 }
 
@@ -1091,8 +1075,7 @@ FrameDescription* Deoptimizer::DoComputeWasmLiftoffFrame(
                               : output_[frame_index - 1]->GetTop() -
                                     total_output_frame_size;
   output_frame->SetTop(top);
-  Address pc = static_cast<Address>(
-      DeoptPc(wasm_code->instruction_start(), liftoff_description->pc_offset));
+  Address pc = wasm_code->callable_entry(liftoff_description->pc_offset);
   // Sign the PC. Note that for the non-topmost frames the stack pointer at
   // which the PC is stored as the "caller pc" / return address depends on the
   // amount of parameter stack slots of the callee. To simplify the code, we
@@ -2188,10 +2171,9 @@ void Deoptimizer::DoComputeUnoptimizedFrame(TranslatedFrame* translated_frame,
   CHECK_EQ(translated_frame->end(), value_iterator);
   CHECK_EQ(0u, frame_writer.top_offset());
 
-  const intptr_t pc = DeoptPc(dispatch_builtin->instruction_start(),
-                              isolate()->heap()
-                                  ->deopt_pc_offset_after_adapt_shadow_stack()
-                                  .value());
+  const intptr_t pc = DeoptPc(
+      dispatch_builtin,
+      isolate()->heap()->deopt_pc_offset_after_adapt_shadow_stack().value());
   if (is_topmost) {
     // Only the pc of the topmost frame needs to be signed since it is
     // authenticated at the end of the DeoptimizationEntry builtin.
@@ -2225,7 +2207,7 @@ void Deoptimizer::DoComputeUnoptimizedFrame(TranslatedFrame* translated_frame,
     // Set the continuation for the topmost frame.
     Tagged<Code> continuation = builtins->code(Builtin::kNotifyDeoptimized);
     output_frame->SetContinuation(
-        static_cast<intptr_t>(continuation->instruction_start()));
+        static_cast<intptr_t>(continuation->callable_entry()));
   }
 }
 
@@ -2406,10 +2388,9 @@ void Deoptimizer::DoComputeConstructCreateStubFrame(
   // Compute this frame's PC.
   Tagged<Code> construct_stub =
       isolate_->builtins()->code(Builtin::kJSConstructStubGeneric);
-  Address start = construct_stub->instruction_start();
   const int pc_offset =
       isolate_->heap()->construct_stub_create_deopt_pc_offset().value();
-  intptr_t pc_value = DeoptPc(start, pc_offset);
+  intptr_t pc_value = DeoptPc(construct_stub, pc_offset);
   if (is_topmost) {
     // Only the pc of the topmost frame needs to be signed since it is
     // authenticated at the end of the DeoptimizationEntry builtin.
@@ -2445,7 +2426,7 @@ void Deoptimizer::DoComputeConstructCreateStubFrame(
     Tagged<Code> continuation =
         isolate_->builtins()->code(Builtin::kNotifyDeoptimized);
     output_frame->SetContinuation(
-        static_cast<intptr_t>(continuation->instruction_start()));
+        static_cast<intptr_t>(continuation->callable_entry()));
   }
 }
 
@@ -2537,10 +2518,9 @@ void Deoptimizer::DoComputeConstructInvokeStubFrame(
   // Compute this frame's PC.
   Tagged<Code> construct_stub = isolate_->builtins()->code(
       Builtin::kInterpreterPushArgsThenFastConstructFunction);
-  Address start = construct_stub->instruction_start();
   const int pc_offset =
       isolate_->heap()->construct_stub_invoke_deopt_pc_offset().value();
-  intptr_t pc_value = DeoptPc(start, pc_offset);
+  intptr_t pc_value = DeoptPc(construct_stub, pc_offset);
   if (is_topmost) {
     // Only the pc of the topmost frame needs to be signed since it is
     // authenticated at the end of the DeoptimizationEntry builtin.
@@ -2576,7 +2556,7 @@ void Deoptimizer::DoComputeConstructInvokeStubFrame(
     Tagged<Code> continuation =
         isolate_->builtins()->code(Builtin::kNotifyDeoptimized);
     output_frame->SetContinuation(
-        static_cast<intptr_t>(continuation->instruction_start()));
+        static_cast<intptr_t>(continuation->callable_entry()));
   }
 }
 
@@ -3025,7 +3005,7 @@ void Deoptimizer::DoComputeBuiltinContinuation(
           mode, frame_info.frame_has_result_stack_slot() &&
                     !is_js_to_wasm_builtin_continuation));
   intptr_t pc = DeoptPc(
-      continue_to_builtin->instruction_start(),
+      continue_to_builtin,
       isolate()->heap()->deopt_pc_offset_after_adapt_shadow_stack().value());
   if (is_topmost) {
     // Only the pc of the topmost frame needs to be signed since it is
@@ -3040,7 +3020,7 @@ void Deoptimizer::DoComputeBuiltinContinuation(
   Tagged<Code> continuation =
       isolate()->builtins()->code(Builtin::kNotifyDeoptimized);
   output_frame->SetContinuation(
-      static_cast<intptr_t>(continuation->instruction_start()));
+      static_cast<intptr_t>(continuation->callable_entry()));
 }
 
 void Deoptimizer::MaterializeHeapObjects() {

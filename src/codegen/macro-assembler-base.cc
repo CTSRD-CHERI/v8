@@ -38,12 +38,12 @@ Address MacroAssemblerBase::BuiltinEntry(Builtin builtin) {
   DCHECK(Builtins::IsBuiltinId(builtin));
   if (isolate_ != nullptr) {
     Address entry = isolate_->builtin_entry_table()[Builtins::ToInt(builtin)];
-    DCHECK_EQ(entry,
-              EmbeddedData::FromBlob(isolate_).InstructionStartOf(builtin));
+    DCHECK_EQ(entry, EmbeddedData::FromBlob(isolate_).InstructionEntrypointOf(
+                         builtin));
     return entry;
   }
   EmbeddedData d = EmbeddedData::FromBlob();
-  return d.InstructionStartOf(builtin);
+  return d.InstructionEntrypointOf(builtin);
 }
 
 void MacroAssemblerBase::IndirectLoadConstant(Register destination,

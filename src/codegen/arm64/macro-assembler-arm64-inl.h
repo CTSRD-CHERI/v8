@@ -450,6 +450,8 @@ void MacroAssembler::DebugAssertCapabilityIsTagged(const Register& cs) {
   if (v8_flags.debug_code) {
     UseScratchRegisterScope temps(this);
     if (temps.Available()->IncludesAliasOf(c9)) temps.Exclude(c9);
+    // Gctag would overwrite cs if scratch aliased it.
+    if (temps.Available()->IncludesAliasOf(cs)) temps.Exclude(cs);
     Label out;
     size_t popcount = __builtin_popcount(temps.Available()->bits());
     if (popcount > 0) {
@@ -478,6 +480,18 @@ void MacroAssembler::DebugAssertCapabilityIsTagged(const Register& cs) {
         Pop(c0);
       }
     }
+  }
+}
+
+void MacroAssembler::DebugAssertC64Entry(const Register& cs) {
+  DCHECK(allow_macro_instructions());
+  if (v8_flags.debug_code) {
+    DebugAssertCapabilityIsTagged(cs);
+    // Sentries and unsealed entries must already have the C64 bit set.
+    Label out;
+    Tbnz(cs.X(), 0, &out);
+    DebugBreak();
+    Bind(&out);
   }
 }
 
@@ -519,6 +533,7 @@ void MacroAssembler::AlignD(const Register& cd, const Register& cn,
                             const Operand& operand) {}
 void MacroAssembler::Sigprot(Register sentinel_register, int imm9) {}
 void MacroAssembler::DebugAssertCapabilityIsTagged(const Register& cs) {}
+void MacroAssembler::DebugAssertC64Entry(const Register& cs) {}
 void MacroAssembler::DebugAssertValidContext(const Register& cs) {}
 #endif
 
@@ -917,7 +932,7 @@ void MacroAssembler::Call(const Register& rn) {
   DCHECK(allow_macro_instructions());
   DCHECK(!rn.IsZero());
   DCHECK_IMPLIES(V8_TARGET_CHERI_BOOL, rn.IsC());
-  DebugAssertCapabilityIsTagged(rn);
+  DebugAssertC64Entry(rn);
   blr(rn);
 }
 
@@ -925,7 +940,7 @@ void MacroAssembler::Br(const Register& rn) {
   DCHECK(allow_macro_instructions());
   DCHECK(!rn.IsZero());
   DCHECK_IMPLIES(V8_TARGET_CHERI_BOOL, rn.IsC());
-  DebugAssertCapabilityIsTagged(rn);
+  DebugAssertC64Entry(rn);
   br(rn);
 }
 
@@ -1506,7 +1521,7 @@ void MacroAssembler::Rbit(const Register& rd, const Register& rn) {
 void MacroAssembler::Ret(const Register& rn) {
   DCHECK(allow_macro_instructions());
   DCHECK(!rn.IsZero());
-  DebugAssertCapabilityIsTagged(rn);
+  DebugAssertC64Entry(rn);
   ret(rn);
   CheckVeneerPool(false, false);
 }

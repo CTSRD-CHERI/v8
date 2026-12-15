@@ -4,6 +4,7 @@
 
 #if V8_TARGET_ARCH_ARM64
 
+#include <bit>
 #include <optional>
 
 #include "src/base/bits.h"
@@ -303,72 +304,6 @@ void MacroAssembler::LogicalMacro(const Register& rd, const Register& rn,
     Logical(rd, rn, operand, op);
   }
 }
-
-#if V8_TARGET_CHERI
-void MacroAssembler::CheriSentryAdd(const Register& cd, const Register& cn,
-                                    const Operand& operand) {
-  Label not_sentry, sentry_done;
-  Register xd = cd.X();
-  Register xn = cn.X();
-
-  Gcseal(xd, cn);
-  Tbz(xd, 0, &not_sentry);
-  Add(xn, xn, operand);
-  Orr(xn, xn, 0x1);  // C64 bit
-  adr(cd, 0);
-  Scvalue(cd, cd, xn);
-  B(&sentry_done);
-
-  Bind(&not_sentry);
-  Add(cn, cn, operand);
-  Orr(xd, cn.X(), 0x1); // C64 bit
-  Scvalue(cd, cn, xd);
-
-  Bind(&sentry_done);
-}
-
-void MacroAssembler::PrepareC64JumpHelper(const Register& cd, const Register& tempC) {
-  DCHECK(allow_macro_instructions());
-  DCHECK(cd.IsC());
-  Label not_sentry, done, ok;
-  // We need to OR the C64 bit.
-  Gcseal(tempC.X(), cd);
-  Tbnz(tempC.X(), 0, &done);
-  Orr(tempC.X(), cd.X(), 0x1);
-  Scvalue(cd, cd, tempC.X());
-  bind(&done);
-  if (v8_flags.debug_code) {
-    Tbnz(cd.X(), 0, &ok);
-    // Can't call Abort here because it will call back into this helper.
-    Trap();
-  }
-  bind(&ok);
-}
-
-void MacroAssembler::PrepareC64Jump(const Register& cd) {
-  DCHECK(allow_macro_instructions());
-  DCHECK(cd.IsC());
-  UseScratchRegisterScope temps(this);
-  if (temps.CanAcquire()) {
-    Register scratch = temps.AcquireC();
-    DCHECK(!AreAliased(scratch, cd));
-    PrepareC64JumpHelper(cd, scratch);
-  } else {
-    // No registers available, spill c0 or c1.
-    Register scratch = AreAliased(cd, c0) ? c1 : c0;
-    Push(scratch, czr);
-    DCHECK(!AreAliased(scratch, cd));
-    PrepareC64JumpHelper(cd, scratch);
-    Pop(czr, scratch);
-  }
-}
-#else   // !V8_TARGET_CHERI
-void MacroAssembler::CheriSentryAdd(const Register& cd, const Register& cn,
-                                    const Operand& operand) {
-  Add(cd, cn, operand);
-}
-void MacroAssembler::PrepareC64Jump(const Register& cd) {}
-#endif  // V8_TARGET_CHERI
 
 void MacroAssembler::Mov(const Register& rd, uint64_t imm) {
   DCHECK(allow_macro_instructions());
@@ -1278,6 +1213,7 @@ void MacroAssembler::Adr(const Register& rd, Label* label, AdrHint hint) {
     }
   } else {
     UseScratchRegisterScope temps(this);
+    if (temps.Available()->IncludesAliasOf(rd)) temps.Exclude(rd);
     Register scratch = temps.AcquireX();
 
     InstructionAccurateScope scope(this,
@@ -1288,6 +1224,59 @@ void MacroAssembler::Adr(const Register& rd, Label* label, AdrHint hint) {
     }
     movz(scratch, 0);
   }
+}
+
+void MacroAssembler::AdrCodeTarget(const Register& rd, Label* label,
+                                   AdrHint hint) {
+  DCHECK(!rd.IsSP());
+  DCHECK_IMPLIES(V8_TARGET_CHERI_BOOL, rd.IsC());
+  DCHECK_IMPLIES(label->is_bound(), IsAligned(label->pos(), kInstrSize));
+  Adr(rd, label, hint);
+#if V8_TARGET_CHERI
+  Add(rd, rd, 1);
+#endif
+}
+
+void MacroAssembler::DeriveCodeTarget(const Register& rd, const Register& base,
+                                      const Register& byte_offset,
+                                      const Register& scratch,
+                                      CodeTargetKind kind) {
+  DCHECK(byte_offset.Is64Bits() && !byte_offset.IsSP());
+#if V8_TARGET_CHERI
+  DCHECK(rd.IsC() && !rd.IsSP() && !rd.IsZero());
+  DCHECK(base.IsC() && !base.IsSP() && !base.IsZero());
+  DCHECK(scratch.Is64Bits() && !scratch.IsSP() && !scratch.IsZero());
+  DCHECK(!AreAliased(scratch, rd));
+  DCHECK(!AreAliased(scratch, base));
+
+  Label invalid, valid;
+  if (v8_flags.debug_code) {
+    static_assert(kInstrSize == 4);
+    Tbnz(byte_offset, 0, &invalid);
+    Tbnz(byte_offset, 1, &invalid);
+    Tbnz(base.X(), 1, &invalid);
+  }
+
+  Add(scratch, base.X(), byte_offset);
+  Orr(scratch, scratch, 1);
+  Scvalue(rd, base, scratch);
+
+  if (v8_flags.debug_code) {
+    // SCVALUE clears the tag for a sealed base or an unrepresentable result.
+    Gctag(scratch, rd);
+    Tbz(scratch, 0, &invalid);
+    Gcperm(scratch, rd);
+    constexpr int kExecuteBit =
+        std::countr_zero(__CHERI_CAP_PERMISSION_PERMIT_EXECUTE__ + 0u);
+    Tbnz(scratch, kExecuteBit, &valid);
+    Bind(&invalid);
+    Trap();
+    Bind(&valid);
+  }
+  if (kind == CodeTargetKind::kSentry) Seal(rd, rd, Cheri::kSealFormRb);
+#else
+  Add(rd, base, byte_offset);
+#endif
 }
 
 void MacroAssembler::B(Label* label, BranchType type, Register reg, int bit) {
@@ -1465,7 +1454,6 @@ void MacroAssembler::Switch(Register scratch, Register value,
   B(&fallthrough, hs);
   Adr(table, &jump_table);
   Ldr(table, MemOperand(table, value, LSL, kSystemPointerSizeLog2));
-  PrepareC64Jump(table);
   Br(table);
   // Emit the jump table inline, under the assumption that it's not too big.
   // Make sure there are no veneer pool entries in the middle of the table.
@@ -1475,7 +1463,7 @@ void MacroAssembler::Switch(Register scratch, Register value,
   Align(kSystemPointerSize);
   bind(&jump_table);
   for (int i = 0; i < num_labels; ++i) {
-    dcptr(labels[i]);
+    dcptr(labels[i], InternalReferenceKind::kCodeTarget);
   }
   bind(&fallthrough);
 }
@@ -2748,31 +2736,18 @@ void MacroAssembler::Jump(Register target, Condition cond) {
   if (cond == nv) return;
   Label done;
   if (cond != al) B(NegateCondition(cond), &done);
-  PrepareC64Jump(target);
   Br(target);
   Bind(&done);
 }
 
 void MacroAssembler::JumpHelper(int64_t offset, RelocInfo::Mode rmode,
                                 Condition cond) {
+  DCHECK(CanUseNearCallOrJump(rmode));
   if (cond == nv) return;
   Label done;
   if (cond != al) B(NegateCondition(cond), &done);
-  if (CanUseNearCallOrJump(rmode)) {
-    DCHECK(IsNearCallOffset(offset));
-    near_jump(static_cast<int>(offset), rmode);
-  } else {
-    UseScratchRegisterScope temps(this);
-    Register temp = temps.AcquireC();
-#if V8_TARGET_CHERI
-    uintptr_t imm =
-        (reinterpret_cast<uintptr_t>(pc_) + offset * kInstrSize) | 0x1;
-#else   // !V8_TARGET_CHERI
-    uint64_t imm = reinterpret_cast<uint64_t>(pc_) + offset * kInstrSize;
-#endif  // V8_TARGET_CHERI
-    Mov(temp, Immediate(imm, rmode));
-    Br(temp);
-  }
+  DCHECK(IsNearCallOffset(offset));
+  near_jump(static_cast<int>(offset), rmode);
   Bind(&done);
 }
 
@@ -2798,8 +2773,21 @@ int64_t MacroAssembler::CalculateTargetOffset(Address target,
 
 void MacroAssembler::Jump(Address target, RelocInfo::Mode rmode,
                           Condition cond) {
-  int64_t offset = CalculateTargetOffset(target, rmode, pc_);
-  JumpHelper(offset, rmode, cond);
+  if (CanUseNearCallOrJump(rmode)) {
+    JumpHelper(CalculateTargetOffset(target, rmode, pc_), rmode, cond);
+    return;
+  }
+  if (cond == nv) return;
+#if V8_TARGET_CHERI && defined(__CHERI_PURE_CAPABILITY__)
+  DCHECK(V8_CHERI_IS_CODE_ENTRY(target));
+#endif
+  Label done;
+  if (cond != al) B(NegateCondition(cond), &done);
+  UseScratchRegisterScope temps(this);
+  Register scratch = temps.AcquireC();
+  Mov(scratch, Immediate(target, rmode));
+  Br(scratch);
+  Bind(&done);
 }
 
 void MacroAssembler::Jump(Handle<Code> code, RelocInfo::Mode rmode,
@@ -2813,18 +2801,9 @@ void MacroAssembler::Jump(Handle<Code> code, RelocInfo::Mode rmode,
     TailCallBuiltin(builtin, cond);
     return;
   }
-  DCHECK(RelocInfo::IsCodeTarget(rmode));
-  if (CanUseNearCallOrJump(rmode)) {
-    EmbeddedObjectIndex index = AddEmbeddedObject(code);
-    DCHECK(is_int32(index));
-    JumpHelper(static_cast<int64_t>(index), rmode, cond);
-  } else {
-#if V8_TARGET_CHERI
-    Jump(code.address() | 0x1, rmode, cond);
-#else   // !V8_TARGET_CHERI
-    Jump(code.address(), rmode, cond);
-#endif  // V8_TARGET_CHERI
-  }
+  EmbeddedObjectIndex index = AddEmbeddedObject(code);
+  DCHECK(is_int32(index));
+  JumpHelper(static_cast<int64_t>(index), rmode, cond);
 }
 
 void MacroAssembler::Jump(const ExternalReference& reference) {
@@ -2892,13 +2871,11 @@ void MacroAssembler::LoadEntryFromBuiltinIndex(Register builtin_index,
     }
     Ldr(target, MemOperand(target, IsolateData::builtin_entry_table_offset()));
   }
-  PrepareC64Jump(target);
 }
 
 void MacroAssembler::LoadEntryFromBuiltin(Builtin builtin,
                                           Register destination) {
   Ldr(destination, EntryFromBuiltinAsOperand(builtin));
-  PrepareC64Jump(destination);
 }
 
 MemOperand MacroAssembler::EntryFromBuiltinAsOperand(Builtin builtin) {
@@ -2977,7 +2954,6 @@ void MacroAssembler::TailCallBuiltin(Builtin builtin, Condition cond) {
   switch (options().builtin_call_jump_mode) {
     case BuiltinCallJumpMode::kAbsolute: {
       Ldr(temp, Operand(BuiltinEntry(builtin), RelocInfo::OFF_HEAP_TARGET));
-      PrepareC64Jump(temp);
       Jump(temp, cond);
       break;
     }
@@ -3010,9 +2986,9 @@ void MacroAssembler::TailCallBuiltin(Builtin builtin, Condition cond) {
   }
 }
 
-void MacroAssembler::LoadCodeInstructionStart(Register destination,
-                                              Register code_object,
-                                              CodeEntrypointTag tag) {
+void MacroAssembler::LoadCodeEntrypoint(Register destination,
+                                        Register code_object,
+                                        CodeEntrypointTag tag) {
   ASM_CODE_COMMENT(this);
 #ifdef V8_ENABLE_SANDBOX
   LoadCodeEntrypointViaCodePointer(
@@ -3026,8 +3002,7 @@ void MacroAssembler::LoadCodeInstructionStart(Register destination,
 void MacroAssembler::CallCodeObject(Register code_object,
                                     CodeEntrypointTag tag) {
   ASM_CODE_COMMENT(this);
-  LoadCodeInstructionStart(code_object, code_object, tag);
-  PrepareC64Jump(code_object);
+  LoadCodeEntrypoint(code_object, code_object, tag);
   Call(code_object);
 }
 
@@ -3039,8 +3014,7 @@ void MacroAssembler::JumpCodeObject(Register code_object, CodeEntrypointTag tag,
   ASM_CODE_COMMENT(this);
   DCHECK_EQ(JumpMode::kJump, jump_mode);
   DCHECK_IMPLIES(V8_TARGET_CHERI_BOOL, code_object.IsC());
-  LoadCodeInstructionStart(code_object, code_object, tag);
-  PrepareC64Jump(code_object);
+  LoadCodeEntrypoint(code_object, code_object, tag);
   // We jump through x17 here because for Branch Identification (BTI) we use
   // "Call" (`bti c`) rather than "Jump" (`bti j`) landing pads for tail-called
   // code. See TailCallBuiltin for more information.
@@ -3147,9 +3121,7 @@ void MacroAssembler::CallWasmCodePointer(Register target,
                                          uint64_t signature_hash,
                                          CallJumpMode call_jump_mode) {
   ResolveWasmCodePointer(target, signature_hash);
-  // ResolveWasmCodePointer loads the entrypoint capability into the C view of
-  // `target`, and PrepareC64Jump operates on capabilities.
-  PrepareC64Jump(target.C());
+  // Resolving the index loads an entrypoint capability into target.C().
   if (call_jump_mode == CallJumpMode::kTailCall) {
     Jump(target.C());
   } else {
@@ -3173,7 +3145,6 @@ void MacroAssembler::CallWasmCodePointerNoSignatureCheck(Register target) {
   Ubfiz(target.W(), target.W(), kLeftShift, kNumRelevantBits);
   Ldr(target, MemOperand(scratch, target.X()));
 
-  PrepareC64Jump(target);
   Call(target);
 }
 
@@ -3216,8 +3187,6 @@ void MacroAssembler::StoreReturnAddressAndCall(Register target) {
     Cmp(c16, c17);
     Check(eq, AbortReason::kReturnAddressNotFoundInFrame);
   }
-  PrepareC64Jump(target);
-
   Call(target);
   Bind(&return_location);
 }
@@ -4709,7 +4678,6 @@ void MacroAssembler::LoadEntrypointFromJSDispatchTable(Register destination,
   Mov(index.X(), Operand(dispatch_handle.X(), LSR, kJSDispatchHandleShift));
   Add(scratch, scratch, Operand(index, LSL, kJSDispatchTableEntrySizeLog2));
   Ldr(destination, MemOperand(scratch, JSDispatchEntry::kEntrypointOffset));
-  PrepareC64Jump(destination);
 }
 
 void MacroAssembler::LoadEntrypointFromJSDispatchTable(
@@ -4731,7 +4699,6 @@ void MacroAssembler::LoadEntrypointFromJSDispatchTable(
   int offset = JSDispatchTable::OffsetOfEntry(dispatch_handle) +
                JSDispatchEntry::kEntrypointOffset;
   Ldr(destination, MemOperand(scratch, offset));
-  PrepareC64Jump(destination);
 }
 
 void MacroAssembler::LoadParameterCountFromJSDispatchTable(
@@ -4774,7 +4741,6 @@ void MacroAssembler::LoadEntrypointAndParameterCountFromJSDispatchTable(
   Ldrh(parameter_count,
        MemOperand(scratch, JSDispatchEntry::kCodeObjectOffset));
 #endif
-  PrepareC64Jump(entrypoint);
 }
 
 void MacroAssembler::LoadProtectedPointerField(Register destination,

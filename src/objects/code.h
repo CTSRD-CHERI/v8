@@ -89,6 +89,8 @@ class Code : public ExposedTrustedObject {
   // on-heap InstructionStream object, or to the beginning of an embedded
   // builtin.
   DECL_GETTER(instruction_start, Address)
+  // The stored entrypoint for an indirect call or jump.
+  inline Address callable_entry() const;
   DECL_PRIMITIVE_ACCESSORS(instruction_size, int)
   inline Address instruction_end() const;
 

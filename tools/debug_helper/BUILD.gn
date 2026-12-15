@@ -2,6 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import("../../gni/snapshot_remote.gni")
 import("../../gni/snapshot_toolchain.gni")
 import("../../gni/v8.gni")
 
@@ -37,24 +38,60 @@ action("run_mkgrokdump") {
   testonly = true
   visibility = [ ":*" ]
 
-  deps = [
-    "../..:run_mksnapshot_default",
-    "../../test/mkgrokdump:mkgrokdump($v8_generator_toolchain)",
-  ]
-
-  script = "../run.py"
+  deps = [ "../..:run_mksnapshot_default" ]
 
   outputs = [ "$target_gen_dir/v8heapconst.py" ]
 
-  args = [
-    "./" + rebase_path(
+  if (is_cheri && (v8_snapshot_toolchain != v8_cheri_snapshot_toolchain)) {
+    # Cross-compiling for purecap: the generator-toolchain mkgrokdump describes
+    # the host layout, so run the target binary instead.
+    deps += [
+      "../../test/mkgrokdump:mkgrokdump($v8_cheri_snapshot_toolchain)",
+    ]
+
+    if (snapshot_remote_host != "") {
+      # Run the target mkgrokdump on a remote Morello runner.
+      script = "remote_mkgrokdump.py"
+      args = [
+        snapshot_remote_host,
+        snapshot_remote_port,
+        snapshot_remote_sshkey,
+        snapshot_remote_dir,
+        rebase_path(
             get_label_info(
-                    "../../test/mkgrokdump:mkgrokdump($v8_generator_toolchain)",
+                    "../../test/mkgrokdump:mkgrokdump($v8_cheri_snapshot_toolchain)",
                     "root_out_dir") + "/mkgrokdump",
             root_build_dir),
-    "--outfile",
-    rebase_path("$target_gen_dir/v8heapconst.py", root_build_dir),
-  ]
+        rebase_path("$target_gen_dir/v8heapconst.py", root_build_dir),
+      ]
+    } else {
+      script = "../run.py"
+      args = [
+        "./" + rebase_path(
+                get_label_info(
+                        "../../test/mkgrokdump:mkgrokdump($v8_cheri_snapshot_toolchain)",
+                        "root_out_dir") + "/mkgrokdump",
+                root_build_dir),
+        "--outfile",
+        rebase_path("$target_gen_dir/v8heapconst.py", root_build_dir),
+      ]
+    }
+  } else {
+    deps += [
+      "../../test/mkgrokdump:mkgrokdump($v8_generator_toolchain)",
+    ]
+
+    script = "../run.py"
+    args = [
+      "./" + rebase_path(
+              get_label_info(
+                      "../../test/mkgrokdump:mkgrokdump($v8_generator_toolchain)",
+                      "root_out_dir") + "/mkgrokdump",
+              root_build_dir),
+      "--outfile",
+      rebase_path("$target_gen_dir/v8heapconst.py", root_build_dir),
+    ]
+  }
 }
 
 action("gen_heap_constants") {

@@ -610,10 +610,10 @@ void InitInstructionTableOnce(Isolate* isolate) {
 #define V(name)                                                                \
   if (v8_flags.drumbrake_compact_bytecode) {                                   \
     kInstructionTable[index] = reinterpret_cast<PWasmOp*>(                     \
-        isolate->builtins()->code(Builtin::k##name##_s)->instruction_start()); \
+        isolate->builtins()->code(Builtin::k##name##_s)->callable_entry());    \
   }                                                                            \
   kInstructionTable[kInstructionCount + index++] = reinterpret_cast<PWasmOp*>( \
-      isolate->builtins()->code(Builtin::k##name##_l)->instruction_start());
+      isolate->builtins()->code(Builtin::k##name##_l)->callable_entry());
 
 #ifdef __clang__
 #pragma clang diagnostic push

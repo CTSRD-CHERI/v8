@@ -261,10 +261,6 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
 
   inline void InitializeRootRegister();
 
-  void CheriSentryAdd(const Register& cd, const Register& cn,
-                      const Operand& operand);
-  void PrepareC64Jump(const Register& cd);
-
   void Mov(const Register& rd, const Operand& operand,
            DiscardMoveMode discard_mode = kDontDiscardForSameWReg);
   void Mov(const Register& rd, uint64_t imm);
@@ -989,6 +985,7 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
                      const Operand& operand);
   inline void Sigprot(Register sentinel_register, int imm9);
   inline void DebugAssertCapabilityIsTagged(const Register& cs);
+  inline void DebugAssertC64Entry(const Register& cs);
   inline void DebugAssertValidContext(const Register& cs);
   // End of CHERI methods
 
@@ -1232,8 +1229,8 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
   void TailCallBuiltin(Builtin builtin, Condition cond = al);
 
   // Load code entry point from the Code object.
-  void LoadCodeInstructionStart(Register destination, Register code_object,
-                                CodeEntrypointTag tag);
+  void LoadCodeEntrypoint(Register destination, Register code_object,
+                          CodeEntrypointTag tag);
   void CallCodeObject(Register code_object, CodeEntrypointTag tag);
   void JumpCodeObject(Register code_object, CodeEntrypointTag tag,
                       JumpMode jump_mode = JumpMode::kJump);
@@ -1367,6 +1364,18 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
     kAdrFar
   };
   void Adr(const Register& rd, Label* label, AdrHint = kAdrNear);
+
+  // Materialize a register branch target for an instruction label.
+  void AdrCodeTarget(const Register& rd, Label* label, AdrHint = kAdrNear);
+
+  enum class CodeTargetKind { kUnsealed, kSentry };
+
+  // The unsealed executable base must cover the entire target instruction.
+  // The signed byte offset must be a multiple of kInstrSize. Scratch may alias
+  // the offset, and rd may alias the base. Preserves NZCV.
+  void DeriveCodeTarget(const Register& rd, const Register& base,
+                        const Register& byte_offset, const Register& scratch,
+                        CodeTargetKind kind = CodeTargetKind::kUnsealed);
 
   // Add/sub with carry macros.
   inline void Adc(const Register& rd, const Register& rn,
@@ -2642,7 +2651,6 @@ class V8_EXPORT_PRIVATE MacroAssembler : public MacroAssemblerBase {
                                        uint8_t* pc);
 
   void JumpHelper(int64_t offset, RelocInfo::Mode rmode, Condition cond = al);
-  void PrepareC64JumpHelper(const Register& cd, const Register& tempC);
 
   friend class wasm::JumpTableAssembler;
 

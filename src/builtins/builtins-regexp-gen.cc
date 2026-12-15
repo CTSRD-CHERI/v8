@@ -809,8 +809,7 @@ TNode<UintPtrT> RegExpBuiltinsAssembler::RegExpExecInternal(
         var_code.value(), kRegExpEntrypointTag);
 #else
     TNode<Code> code = CAST(var_code.value());
-    TNode<RawPtrT> code_entry =
-        LoadCodeInstructionStart(code, kRegExpEntrypointTag);
+    TNode<RawPtrT> code_entry = LoadCodeEntrypoint(code, kRegExpEntrypointTag);
 #endif
 
     // AIX uses function descriptors on CFunction calls. code_entry in this case

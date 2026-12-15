@@ -953,10 +953,9 @@ void CodeGenerator::AssembleCodeStartRegisterCheck() {
   UseScratchRegisterScope temps(masm());
   Register scratch = temps.AcquireC();
   __ ComputeCodeStartAddress(scratch);
-  __ PrepareC64Jump(scratch);
-  __ PrepareC64Jump(kJavaScriptCallCodeStartRegister);
 #if V8_TARGET_CHERI
-  __ Cmp(scratch, kJavaScriptCallCodeStartRegister);
+  __ Eor(scratch.X(), scratch.X(), kJavaScriptCallCodeStartRegister.X());
+  __ Tst(scratch.X(), ~uint64_t{1});
 #else
   __ cmp(scratch, kJavaScriptCallCodeStartRegister);
 #endif
@@ -1305,13 +1304,6 @@ CodeGenerator::CodeGenResult CodeGenerator::AssembleArchInstruction(
                                      memory_argument_bytes);
       } else {
         Register func = i.InputRegisterCapability(0);
-        // The only register-input C-function call without a function
-        // descriptor is the irregexp direct entry (RegExpExecAsFunction),
-        // which branches into V8-compiled code and is missing the C64 bit.
-        if (instr->HasCallDescriptorFlag(
-                CallDescriptor::kNoFunctionDescriptor)) {
-          __ PrepareC64Jump(func);
-        }
         pc_offset = __ CallCFunction(func, num_gp_parameters, num_fp_parameters,
                                      set_isolate_data_slots, &return_location,
                                      memory_argument_bytes);
@@ -2332,11 +2324,16 @@ CodeGenerator::CodeGenResult CodeGenerator::AssembleArchInstruction(
     case kArm64PokeCArgument:
       StoreCArgument(masm(), i, MemOperand(csp, i.InputInt32(1)));
       break;
-    case kArm64TailCallPokeCArgument:
-      StoreCArgument(masm(), i,
-                     MemOperand(fp, StandardFrameConstants::kFixedFrameSizeAboveFp +
-                                        i.InputInt32(1)));
+    case kArm64TailCallPokeCArgument: {
+      // AssemblePrepareTailCall() made fp point at the caller's frame, so
+      // address these C-argument slots via sp, as SlotToMemOperand does.
+      const int from_sp = StandardFrameConstants::kFixedFrameSizeAboveFp +
+                          i.InputInt32(1) +
+                          frame_access_state()->GetSPToFPOffset();
+      DCHECK_GE(from_sp, 0);
+      StoreCArgument(masm(), i, MemOperand(csp, from_sp));
       break;
+    }
     case kArm64Peek: {
       int reverse_slot = i.InputInt32(0);
       int offset =
@@ -4572,13 +4569,13 @@ void CodeGenerator::AssembleArchTableSwitch(Instruction* instr) {
   Label* const jump_table = AddJumpTable(cases);
   Register addr = scope.AcquireC();
   __ Adr(addr, jump_table, MacroAssembler::kAdrFar);
-  Register offset = scope.AcquireX();
-  // Load the 32-bit offset.
-  __ Ldrsw(offset, MemOperand(addr, input, LSL, 2));
-  // The offset is relative to the address of 'jump_table', so add 'offset'
-  // to 'addr' to reconstruct the absolute address.
-  __ Add(addr, addr, offset);
-  __ PrepareC64Jump(addr);
+  {
+    UseScratchRegisterScope offset_scope(masm());
+    Register offset = offset_scope.AcquireX();
+    // Entries are signed 32-bit displacements from the aligned table base.
+    __ Ldrsw(offset, MemOperand(addr, input, LSL, 2));
+    __ DeriveCodeTarget(addr, addr, offset, offset);
+  }
   __ Br(addr);
 }
 

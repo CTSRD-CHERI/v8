@@ -1028,7 +1028,8 @@ void BaselineCompiler::VisitMov() {
 }
 
 void BaselineCompiler::VisitGetNamedProperty() {
-  if (v8_flags.sparkplug_plus) {
+  if (v8_flags.sparkplug_plus && masm_.options().builtin_call_jump_mode ==
+                                     BuiltinCallJumpMode::kPCRelative) {
     CallBuiltin<Builtin::kLoadICUninitializedBaseline>(
         RegisterOperand(0),        // object
         Constant<Name>(1),         // name

@@ -682,7 +682,9 @@ TEST_F(MinorGCTest, ReexecuteCustomCallback) {
 
 TEST_F(MinorGCTest, AgeTableIsReset) {
   using Type1 = SimpleGCed<16>;
-  using Type2 = SimpleGCed<64>;
+  // Wider purecap pointers put SimpleGCed<16> and SimpleGCed<64> in the same
+  // allocation space. Use 128 bytes to put the objects on separate pages.
+  using Type2 = SimpleGCed<128>;
   using Type3 = SimpleGCed<kLargeObjectSizeThreshold * 2>;
 
   Persistent<Type1> p1 = MakeGarbageCollected<Type1>(GetAllocationHandle());

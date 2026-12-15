@@ -206,8 +206,17 @@ void RegExpMacroAssemblerARM64::Backtrack() {
     __ bind(&next);
   }
   Pop(w10);
+#if V8_TARGET_CHERI
+  {
+    UseScratchRegisterScope temps(masm_.get());
+    // Convert the saved offset from the tagged InstructionStream to the
+    // aligned branch base.
+    __ Add(x10, x10, kHeapObjectTag);
+    __ DeriveCodeTarget(c10, code_pointer(), x10, temps.AcquireX());
+  }
+#else
   __ Add(c10, code_pointer(), Operand(w10, UXTW));
-  __ PrepareC64Jump(c10);
+#endif
   __ Br(c10);
 }
 
@@ -2168,7 +2177,7 @@ MemOperand RegExpMacroAssemblerARM64::capture_location(int register_index,
   if (is_int7(offset)) {
     return MemOperand(frame_pointer(), offset);
   } else {
-    __ Add(scratch, frame_pointer(), offset);
+    __ Add(scratch.C(), frame_pointer(), offset);
     return MemOperand(scratch);
   }
 }

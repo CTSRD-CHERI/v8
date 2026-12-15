@@ -664,8 +664,9 @@ void Deserializer<IsolateT>::PostProcessNewObject(DirectHandle<Map> map,
     Tagged<Code> code = TrustedCast<Code>(raw_obj);
     if (!code->has_instruction_stream()) {
       code->SetInstructionStartForOffHeapBuiltin(
-          main_thread_isolate(), EmbeddedData::FromBlob(main_thread_isolate())
-                                     .InstructionStartOf(code->builtin_id()));
+          main_thread_isolate(),
+          EmbeddedData::FromBlob(main_thread_isolate())
+              .InstructionEntrypointOf(code->builtin_id()));
     } else {
       code->UpdateInstructionStart(main_thread_isolate(),
                                    code->instruction_stream());

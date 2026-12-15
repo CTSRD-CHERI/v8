@@ -393,7 +393,7 @@ class ObjectPostProcessor final {
       o->set_is_disabled_builtin(true);
     }
     o->SetInstructionStartForOffHeapBuiltin(
-        isolate_, EmbeddedData::FromBlob(isolate_).InstructionStartOf(builtin));
+        isolate_, embedded_data_.InstructionEntrypointOf(builtin));
 
 #if V8_ENABLE_GEARBOX
     UpdateGearboxPlaceholderBuiltin(o);

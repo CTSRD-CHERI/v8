@@ -1436,7 +1436,6 @@ void Builtins::Generate_InterpreterEntryTrampoline(
   __ Mov(x1, Operand(x23, LSL, kSystemPointerSizeLog2));
   __ Ldr(kJavaScriptCallCodeStartRegister,
          MemOperand(kInterpreterDispatchTableRegister, x1));
-  __ PrepareC64Jump(kJavaScriptCallCodeStartRegister);
   __ Call(kJavaScriptCallCodeStartRegister);
 
   __ RecordComment("--- InterpreterEntryReturnPC point ---");
@@ -1968,7 +1967,8 @@ static void Generate_InterpreterEnterBytecode(MacroAssembler* masm) {
 
   __ bind(&is_interpreter_data);
   __ LoadInterpreterDataInterpreterTrampoline(c1, c1);
-  __ LoadCodeInstructionStart(c1, c1, kJSEntrypointTag);
+  // The profiling copy has an unsealed on-heap entrypoint.
+  __ LoadCodeEntrypoint(c1, c1, kJSEntrypointTag);
   __ B(&trampoline_loaded);
 
   __ Bind(&builtin_trampoline);
@@ -1981,9 +1981,13 @@ static void Generate_InterpreterEnterBytecode(MacroAssembler* masm) {
 
   {
     UseScratchRegisterScope temps(masm);
-    temps.Exclude(c17);
-    __ CheriSentryAdd(c17, c1,
-                      Operand(interpreter_entry_return_pc_offset.value()));
+    temps.Exclude(x17);
+    {
+      UseScratchRegisterScope offset_scope(masm);
+      Register offset = offset_scope.AcquireX();
+      __ Mov(offset, interpreter_entry_return_pc_offset.value());
+      __ DeriveCodeTarget(c17, c1, offset, offset);
+    }
     __ Br(c17);
   }
 }
@@ -2152,25 +2156,18 @@ void Builtins::Generate_NotifyDeoptimized(MacroAssembler* masm) {
 
 namespace {
 
-void Generate_OSREntry(MacroAssembler* masm, Register entry_address,
-                       Operand offset = Operand(0)) {
+void Generate_OSREntry(MacroAssembler* masm, Register entry_address) {
   // Pop the return address to this function's caller from the return stack
   // buffer, since we'll never return to it.
   Label jump;
-  __ Adr(lr, &jump);
-  __ PrepareC64Jump(lr);
+  __ AdrCodeTarget(lr, &jump);
   __ Ret();
 
   __ Bind(&jump);
 
   UseScratchRegisterScope temps(masm);
   temps.Exclude(x17);
-  if (offset.IsZero()) {
-    __ Mov(c17, entry_address);
-  } else {
-    __ Add(c17, entry_address, offset);
-  }
-  __ PrepareC64Jump(c17);
+  __ Mov(c17, entry_address);
   __ Br(c17);
 }
 
@@ -2265,12 +2262,13 @@ void OnStackReplacement(MacroAssembler* masm, OsrSourceTier source,
       FieldMemOperand(scratch, TrustedFixedArray::OffsetOfElementAt(
                                    DeoptimizationData::kOsrPcOffsetIndex)));
 
-  __ LoadCodeInstructionStart(maybe_target_code, maybe_target_code,
-                              kJSEntrypointTag);
+  __ LoadCodeEntrypoint(maybe_target_code, maybe_target_code, kJSEntrypointTag);
 
   // Compute the target address = code_entry + osr_offset
   // <entry_addr> = <code_entry> + <osr_offset>
-  Generate_OSREntry(masm, maybe_target_code, scratch);
+  __ DeriveCodeTarget(maybe_target_code, maybe_target_code, scratch.X(),
+                      scratch.X());
+  Generate_OSREntry(masm, maybe_target_code);
 }
 
 }  // namespace
@@ -3439,11 +3437,12 @@ void Builtins::Generate_WasmCompileLazy(MacroAssembler* masm) {
   // target, to be compliant with CFI.
   constexpr Register temp = c8;
   static_assert(!kSavedGpRegs.has(temp));
+  static_assert(!kSavedGpRegs.has(x16));
   __ ldr(temp, FieldMemOperand(kWasmImplicitArgRegister,
                                WasmTrustedInstanceData::kJumpTableStartOffset));
-  __ Add(c17, temp, Operand(x17));
+  __ DeriveCodeTarget(c17, temp, x17, x16);
   // Finally, jump to the jump table slot for the function.
-  __ Jump(c17);
+  __ Br(c17);
 }
 
 void Builtins::Generate_WasmDebugBreak(MacroAssembler* masm) {
@@ -3499,7 +3498,6 @@ void LoadJumpBuffer(MacroAssembler* masm, Register stack, bool load_pc,
   __ Ldr(fp, MemOperand(stack, wasm::kStackFpOffset));
   if (load_pc) {
     __ Ldr(tmp, MemOperand(stack, wasm::kStackPcOffset));
-    __ PrepareC64Jump(tmp);
     __ Br(tmp);
   }
   // The stack limit in StackGuard is set separately under the ExecutionAccess
@@ -3539,7 +3537,7 @@ void SwitchStacks(MacroAssembler* masm, ExternalReference fn,
     if (!is_return) {
       __ Mov(kCArgRegs[2], sp);
       __ Mov(kCArgRegs[3], fp);
-      __ Adr(kCArgRegs[4], saved_pc);
+      __ AdrCodeTarget(kCArgRegs[4], saved_pc);
     }
     __ Mov(kCArgRegs[0], ExternalReference::isolate_address());
     __ CallCFunction(fn, num_args);
@@ -4007,7 +4005,7 @@ void Builtins::Generate_WasmFXSuspend(MacroAssembler* masm) {
     __ Mov(kCArgRegs[0], ExternalReference::isolate_address());
     __ Mov(kCArgRegs[1], sp);
     __ Mov(kCArgRegs[2], fp);
-    __ Adr(kCArgRegs[3], &resume);
+    __ AdrCodeTarget(kCArgRegs[3], &resume);
     __ CallCFunction(ExternalReference::wasm_suspend_wasmfx_stack(), 6);
   }
   Register target_stack = c1;
@@ -4695,7 +4693,6 @@ void Builtins::Generate_CEntry(MacroAssembler* masm, int result_size,
   UseScratchRegisterScope temps(masm);
   temps.Exclude(c17);
   __ Ldr(c17, __ AsMemOperand(IsolateFieldId::kPendingHandlerEntrypoint));
-  __ PrepareC64Jump(c17);
   __ Br(c17);
 }
 
@@ -4780,7 +4777,13 @@ void Builtins::Generate_DoubleToI(MacroAssembler* masm) {
   const int kArgumentOffset = 2 * kSystemPointerSize;
 #endif
 
+#if V8_TARGET_CHERI
+  // Save the full capability so the CHERI tag survives the leaf. This also
+  // provides the 16-byte alignment that the scratch1 push used to provide.
+  __ Push(result.C());
+#else
   __ Push(result, scratch1);  // scratch1 is also pushed to preserve alignment.
+#endif
   __ Peek(double_scratch, kArgumentOffset);
 
   // Try to convert with a FPU convert instruction.  This handles all
@@ -4828,7 +4831,11 @@ void Builtins::Generate_DoubleToI(MacroAssembler* masm) {
 
   __ Bind(&done);
   __ Poke(result, kArgumentOffset);
+#if V8_TARGET_CHERI
+  __ Pop(result.C());
+#else
   __ Pop(scratch1, result);
+#endif
   __ Ret();
 }
 
@@ -5387,15 +5394,9 @@ void Generate_DeoptimizationEntry(MacroAssembler* masm,
 #ifdef V8_ENABLE_CONTROL_FLOW_INTEGRITY
   __ Autibsp();
 #endif
-  // If the continuation is non-zero (JavaScript), branch to the continuation.
-  // For Wasm just return to the pc from the last output frame in the lr
-  // register.
+  // A null Wasm continuation returns through lr. Keep its C64 bit clear.
   Label end;
   __ CompareAndBranch(continuation, 0, eq, &end);
-  // Only a non-null continuation is an entry point, so only it may have the C64
-  // bit set. Setting it on the null sentinel turns it into the address 1 and
-  // takes the branch below instead of the return.
-  __ PrepareC64Jump(continuation);
   __ Br(continuation);
   __ Bind(&end);
   __ Ret();
@@ -5550,8 +5551,9 @@ void Builtins::Generate_InterpreterOnStackReplacement_ToBaseline(
     FrameScope scope(masm, StackFrame::INTERNAL);
     __ CallCFunction(get_baseline_pc, 3, 0);
   }
-  __ LoadCodeInstructionStart(code_obj, code_obj, kJSEntrypointTag);
-  __ Add(code_obj, code_obj, kReturnRegister0);
+  __ LoadCodeEntrypoint(code_obj, code_obj, kJSEntrypointTag);
+  __ DeriveCodeTarget(code_obj, code_obj, kReturnRegister0.X(),
+                      kReturnRegister0.X());
   __ Pop(kInterpreterAccumulatorRegister, padregc);
 
   Generate_OSREntry(masm, code_obj);

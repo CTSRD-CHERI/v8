@@ -878,6 +878,11 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
     return &thread_local_top()->c_function_;
   }
 
+#ifdef V8_ENABLE_SPARKPLUG_PLUS
+  // Address of the baseline call instruction for the current exit frame.
+  static Address GetBaselineCallPc(Isolate* isolate);
+#endif  // V8_ENABLE_SPARKPLUG_PLUS
+
 #if defined(DEBUG) || defined(VERIFY_HEAP)
   // Count the number of active deserializers, so that the heap verifier knows
   // whether there is currently an active deserialization happening.
@@ -1919,6 +1924,9 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
   static const uint8_t* CurrentEmbeddedBlobData();
   static uint32_t CurrentEmbeddedBlobDataSize();
   static bool CurrentEmbeddedBlobIsBinaryEmbedded();
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+  static Address EmbeddedBuiltinInstructionStart(Address entry);
+#endif
 
   // These always return the same result as static methods above, but don't
   // access the global atomic variable (and thus *might be* slightly faster).

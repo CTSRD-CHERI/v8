@@ -119,8 +119,9 @@ Symbolizer::SymbolizedSample Symbolizer::SymbolizeTickSample(
       // that ebp contains the return address of the current function and skips
       // the caller's frame. Check for this case and just skip such samples.
       if (pc_entry) {
-        int pc_offset =
-            static_cast<int>(attributed_pc - pc_entry_instruction_start);
+        // Mask the sealed-PC LSB; see Code::GetOffsetFromInstructionStart.
+        int pc_offset = static_cast<int>((attributed_pc & ~1) -
+                                         (pc_entry_instruction_start & ~1));
         // TODO(petermarshall): pc_offset can still be negative in some cases.
         UnwindInlineStack(pc_entry, pc_offset, stack_trace, first_js_frame);
 
@@ -147,7 +148,9 @@ Symbolizer::SymbolizedSample Symbolizer::SymbolizeTickSample(
       Address instruction_start = kNullAddress;
       CodeEntry* entry = FindEntry(stack_pos, &instruction_start);
       if (entry) {
-        int pc_offset = static_cast<int>(stack_pos - instruction_start);
+        // Mask the tag bit as above.
+        int pc_offset =
+            static_cast<int>((stack_pos & ~1) - (instruction_start & ~1));
         // TODO(petermarshall): pc_offset can still be negative in some cases.
         UnwindInlineStack(entry, pc_offset, stack_trace, first_js_frame);
       } else {

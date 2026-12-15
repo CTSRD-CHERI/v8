@@ -179,6 +179,16 @@ class V8_EXPORT_PRIVATE WasmCode final {
   Address instruction_start() const {
     return reinterpret_cast<Address>(instructions_);
   }
+  Address callable_entry(int offset = 0) const {
+    DCHECK_GE(offset, 0);
+    DCHECK_LT(static_cast<size_t>(offset), instructions_size());
+    Address target = instruction_start() + offset;
+#if defined(__CHERI_PURE_CAPABILITY__) && V8_TARGET_ARCH_ARM64
+    DCHECK(IsAligned(V8_CHERI_ADDR_GET(target), kInt32Size));
+    DCHECK(!V8_CHERI_SEALED(target));
+#endif
+    return CodeEntrypointFromInstructionStart(target);
+  }
   size_t instructions_size() const { return instructions_size_; }
   base::Vector<const uint8_t> reloc_info() const {
     return {protected_instructions_data().end(), reloc_info_size_};

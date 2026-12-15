@@ -1064,8 +1064,7 @@ Address suspend_wasmfx_stack(Isolate* isolate, Address sp, Address fp,
       if (wasm_code->instruction_start() + handler.call_offset == frame_pc &&
           tag == wanted_tag) {
         found = true;
-        to->jmpbuf()->pc =
-            wasm_code->instruction_start() + handler.handler_offset;
+        to->jmpbuf()->pc = wasm_code->callable_entry(handler.handler_offset);
         to->jmpbuf()->sp = it.frame()->sp();
         to->jmpbuf()->fp = it.frame()->fp();
         break;

@@ -248,7 +248,7 @@ bool JSFunction::IsMaglevRequested(Isolate* isolate) const {
   Address entrypoint = jdt->GetEntrypoint(dispatch_handle());
   const EmbeddedData& embedded_data = EmbeddedData::FromBlob(isolate);
 #define CASE(name, ...)                                                        \
-  if (entrypoint == embedded_data.InstructionStartOf(Builtin::k##name)) {      \
+  if (entrypoint == embedded_data.InstructionEntrypointOf(Builtin::k##name)) { \
     DCHECK(jdt->IsTieringRequested(dispatch_handle(), TieringBuiltin::k##name, \
                                    isolate));                                  \
     return TieringBuiltin::k##name !=                                          \
@@ -264,7 +264,7 @@ bool JSFunction::IsTurbofanRequested(Isolate* isolate) const {
   Address entrypoint = jdt->GetEntrypoint(dispatch_handle());
   const EmbeddedData& embedded_data = EmbeddedData::FromBlob(isolate);
 #define CASE(name, ...)                                                        \
-  if (entrypoint == embedded_data.InstructionStartOf(Builtin::k##name)) {      \
+  if (entrypoint == embedded_data.InstructionEntrypointOf(Builtin::k##name)) { \
     DCHECK(jdt->IsTieringRequested(dispatch_handle(), TieringBuiltin::k##name, \
                                    isolate));                                  \
     return TieringBuiltin::k##name !=                                          \
@@ -286,7 +286,7 @@ std::optional<CodeKind> JSFunction::GetRequestedOptimizationIfAny(
   const EmbeddedData& embedded_data = EmbeddedData::FromBlob(isolate);
   auto builtin = ([&]() -> std::optional<TieringBuiltin> {
 #define CASE(name, ...)                                                        \
-  if (entrypoint == embedded_data.InstructionStartOf(Builtin::k##name)) {      \
+  if (entrypoint == embedded_data.InstructionEntrypointOf(Builtin::k##name)) { \
     DCHECK(jdt->IsTieringRequested(dispatch_handle(), TieringBuiltin::k##name, \
                                    isolate));                                  \
     return TieringBuiltin::k##name;                                            \

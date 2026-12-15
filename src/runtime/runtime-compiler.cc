@@ -803,11 +803,7 @@ RUNTIME_FUNCTION(Runtime_MaybePatchBinaryBaselineCode) {
                       (static_cast<uint8_t>(current_feedback >> 8)));
 
   DisallowGarbageCollection no_gc;
-  const Address entry = Isolate::c_entry_fp(isolate->thread_local_top());
-  Address* pc_address =
-      reinterpret_cast<Address*>(entry + ExitFrameConstants::kCallerPCOffset);
-  Address pc =
-      StackFrame::ReadPC(pc_address) - Assembler::kCallTargetAddressOffset;
+  Address pc = Isolate::GetBaselineCallPc(isolate);
 
   Builtin target_builtin = GetTypedBinaryOpBuiltin(hint);
 

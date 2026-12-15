@@ -29,8 +29,14 @@ enum TypeStorage {
 // layout. It is not part of the declared class and not an object property.
 constexpr std::string_view kCheriPaddingPrefix = "__cheri_padding_";
 
+// Skip Torque's explicit alignment padding when listing object properties.
+constexpr std::string_view kOptionalPaddingPrefix = "optional_padding";
+
 bool IsCheriPaddingField(std::string_view name) {
-  return name.compare(0, kCheriPaddingPrefix.size(), kCheriPaddingPrefix) == 0;
+  return name.compare(0, kCheriPaddingPrefix.size(), kCheriPaddingPrefix) ==
+             0 ||
+         name.compare(0, kOptionalPaddingPrefix.size(),
+                      kOptionalPaddingPrefix) == 0;
 }
 
 // An iterator for use in ValueTypeFieldsRange.

@@ -741,17 +741,14 @@ void IC::MaybePatchCode(Builtin handler) {
 
   // Patch baseline code if it is from baseline frame.
   if (caller_frame_type() == CallerFrameType::kBaseline) {
-    const Address entry = Isolate::c_entry_fp(isolate_->thread_local_top());
-    Address* pc_address =
-        reinterpret_cast<Address*>(entry + ExitFrameConstants::kCallerPCOffset);
-    Address pc =
-        StackFrame::ReadPC(pc_address) - Assembler::kCallTargetAddressOffset;
+    Address pc = Isolate::GetBaselineCallPc(isolate_);
 
     Address current = Assembler::target_address_at(pc, kNullAddress);
     // TODO(chromium:429351411): Consider using a cache.
     Builtin current_builtin =
         OffHeapInstructionStream::TryLookupCode(isolate_, current);
-    DCHECK_EQ(current, Builtins::EntryOf(current_builtin, isolate_));
+    DCHECK_EQ(InstructionAddress(current),
+              InstructionAddress(Builtins::EntryOf(current_builtin, isolate_)));
     Builtin target_builtin = CalculatePatchingTarget(current_builtin, handler);
     if (target_builtin == Builtin::kNoBuiltinId) return;
 
@@ -2962,23 +2959,19 @@ RUNTIME_FUNCTION(Runtime_PatchLoadICUninitializedBaseline) {
   FeedbackSlot vector_slot = FeedbackVector::ToSlot(slot);
   FeedbackSlotKind kind = vector->GetKind(vector_slot);
 
-  // Get target builtin's address.
   FeedbackNexus nexus(isolate, vector, vector_slot);
   Builtin target_builtin = nexus.ic_handler();
   DCHECK(target_builtin > Builtin::kFirstLoadICHandler &&
          target_builtin <= Builtin::kLastLoadICHandler);
-  Address target = Builtins::EntryOf(target_builtin, isolate);
 
-  {
-    // Get Caller's pc.
-    const Address entry = Isolate::c_entry_fp(isolate->thread_local_top());
-    Address* pc_address =
-        reinterpret_cast<Address*>(entry + ExitFrameConstants::kCallerPCOffset);
-    Address pc =
-        StackFrame::ReadPC(pc_address) - Assembler::kCallTargetAddressOffset;
+  // Only PC-relative builtin calls can be patched here.
+  if (isolate->is_short_builtin_calls_enabled()) {
+    Address target = Builtins::EntryOf(target_builtin, isolate);
+    Address pc = Isolate::GetBaselineCallPc(isolate);
     DCHECK_EQ(
-        Assembler::target_address_at(pc, kNullAddress),
-        Builtins::EntryOf(Builtin::kLoadICUninitializedBaseline, isolate));
+        InstructionAddress(Assembler::target_address_at(pc, kNullAddress)),
+        InstructionAddress(
+            Builtins::EntryOf(Builtin::kLoadICUninitializedBaseline, isolate)));
     // Patch caller to the target address.
     WritableJitAllocation jit_allocation =
         WritableJitAllocation::ForPatchableBaselineJIT(

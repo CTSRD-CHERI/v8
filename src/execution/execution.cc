@@ -410,8 +410,7 @@ V8_WARN_UNUSED_RESULT MaybeHandle<Object> Invoke(Isolate* isolate,
           Address root_register_value, Address new_target, Address target,
           Address receiver, intptr_t argc, Address** argv)>;
       // clang-format on
-      JSEntryFunction stub_entry =
-          JSEntryFunction::FromAddress(isolate, code->instruction_start());
+      JSEntryFunction stub_entry = JSEntryFunction::FromCode(isolate, *code);
 
       Address orig_func = (*params.new_target).ptr();
       Address func = (*params.target).ptr();
@@ -450,8 +449,7 @@ V8_WARN_UNUSED_RESULT MaybeHandle<Object> Invoke(Isolate* isolate,
       using JSEntryFunction = GeneratedCode<Address(
           Address root_register_value, MicrotaskQueue* microtask_queue)>;
       // clang-format on
-      JSEntryFunction stub_entry =
-          JSEntryFunction::FromAddress(isolate, code->instruction_start());
+      JSEntryFunction stub_entry = JSEntryFunction::FromCode(isolate, *code);
 
       // Block the allocation of handles without explicit handle scopes.
       SealHandleScope shs(isolate);
@@ -629,8 +627,7 @@ void Execution::CallWasm(Isolate* isolate, DirectHandle<Code> wrapper_code,
   // pointer table, so it is passed as such rather than as a pointer.
   using WasmEntryStub = GeneratedCode<Address(
       uint32_t target, Address object_ref, Address argv, Address c_entry_fp)>;
-  WasmEntryStub stub_entry =
-      WasmEntryStub::FromAddress(isolate, wrapper_code->instruction_start());
+  WasmEntryStub stub_entry = WasmEntryStub::FromCode(isolate, *wrapper_code);
 
   // Save and restore context around invocation and block the
   // allocation of handles without explicit handle scopes.
