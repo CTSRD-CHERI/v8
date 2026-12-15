@@ -798,6 +798,7 @@ constexpr bool CanTriggerGC(T... properties) {
   F(WasmGetNumberOfInstances, 1, 1)                             \
   F(WasmLeaveDebugging, 0, 1)                                   \
   F(WasmMemoryHasGuardRegions, 1, 1)                            \
+  F(WasmMemoryTrapHandlerBoundsAreValid, 2, 1)                  \
   F(WasmMemoryUsesTrapHandler, 2, 1)                            \
   F(WasmNumCodeSpaces, 1, 1)                                    \
   F(WasmStruct, 0, 1)                                           \
