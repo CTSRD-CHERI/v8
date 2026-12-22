@@ -13911,6 +13911,27 @@ TEST_F(AssemblerArm64Test, push_pop) {
   CHECK_EQUAL_32(0x33333333U, w29);
 }
 
+namespace {
+
+void CopyDoubleWordSlots(MacroAssembler& masm, Register dst, Register src,
+                         Register count) {
+#if V8_TARGET_CHERI
+  masm.CopySlots(dst.C(), src.C(), count, kXRegSize);
+#else
+  masm.CopySlots(dst, src, count);
+#endif
+}
+
+void DoubleWordSlotAddress(MacroAssembler& masm, Register dst, int slot) {
+#if V8_TARGET_CHERI
+  masm.SlotAddress(dst.C(), slot, kXRegSize);
+#else
+  masm.SlotAddress(dst, slot);
+#endif
+}
+
+}  // namespace
+
 TEST_F(AssemblerArm64Test, copy_slots_down) {
   SETUP();
 
@@ -13935,7 +13956,7 @@ TEST_F(AssemblerArm64Test, copy_slots_down) {
   __ Mov(x5, 1);
   __ Mov(x6, 2);
   __ Mov(x7, 12);
-  __ CopySlots(c5, c6, x7, kXRegSize);
+  CopyDoubleWordSlots(masm, x5, x6, x7);
 
   __ Pop(xzr, x4, x5, x6);
   __ Pop(x7, x8, x9, x10);
@@ -13948,7 +13969,7 @@ TEST_F(AssemblerArm64Test, copy_slots_down) {
   __ Mov(x1, 2);
   __ Mov(x2, 3);
   __ Mov(x3, 1);
-  __ CopySlots(c1, c2, x3, kXRegSize);
+  CopyDoubleWordSlots(masm, x1, x2, x3);
 
   __ Drop(2, kXRegSize);
   __ Pop(x0, xzr);
@@ -13994,7 +14015,7 @@ TEST_F(AssemblerArm64Test, copy_slots_up) {
   __ Mov(x5, 1);
   __ Mov(x6, 0);
   __ Mov(x7, 1);
-  __ CopySlots(c5, c6, x7, kXRegSize);
+  CopyDoubleWordSlots(masm, x5, x6, x7);
 
   __ Pop(xzr, x10);
 
@@ -14005,7 +14026,7 @@ TEST_F(AssemblerArm64Test, copy_slots_up) {
   __ Mov(x5, 2);
   __ Mov(x6, 0);
   __ Mov(x7, 2);
-  __ CopySlots(c5, c6, x7, kXRegSize);
+  CopyDoubleWordSlots(masm, x5, x6, x7);
 
   __ Drop(2, kXRegSize);
   __ Pop(x11, x12);
@@ -14017,7 +14038,7 @@ TEST_F(AssemblerArm64Test, copy_slots_up) {
   __ Mov(x5, 3);
   __ Mov(x6, 0);
   __ Mov(x7, 3);
-  __ CopySlots(c5, c6, x7, kXRegSize);
+  CopyDoubleWordSlots(masm, x5, x6, x7);
 
   __ Drop(2, kXRegSize);
   __ Pop(xzr, x0, x1, x2);
@@ -14055,10 +14076,10 @@ TEST_F(AssemblerArm64Test, copy_double_words_downwards_even) {
   __ Push(x1, x2, x1, x2);
   __ Push(x3, x4, x3, x4);
 
-  __ SlotAddress(c5, 12, kXRegSize);
-  __ SlotAddress(c6, 11, kXRegSize);
+  DoubleWordSlotAddress(masm, x5, 12);
+  DoubleWordSlotAddress(masm, x6, 11);
   __ Mov(x7, 12);
-  __ CopyDoubleWords(c5, c6, x7, MacroAssembler::kSrcLessThanDst);
+  __ CopyDoubleWords(x5.C(), x6.C(), x7, MacroAssembler::kSrcLessThanDst);
 
   __ Pop(xzr, x4, x5, x6);
   __ Pop(x7, x8, x9, x10);
@@ -14108,10 +14129,10 @@ TEST_F(AssemblerArm64Test, copy_double_words_downwards_odd) {
   __ Push(x1, x2, x1, x2);
   __ Push(x3, x4, x3, x4);
 
-  __ SlotAddress(c5, 13, kXRegSize);
-  __ SlotAddress(c6, 12, kXRegSize);
+  DoubleWordSlotAddress(masm, x5, 13);
+  DoubleWordSlotAddress(masm, x6, 12);
   __ Mov(x7, 13);
-  __ CopyDoubleWords(c5, c6, x7, MacroAssembler::kSrcLessThanDst);
+  __ CopyDoubleWords(x5.C(), x6.C(), x7, MacroAssembler::kSrcLessThanDst);
 
   __ Pop(xzr, x4);
   __ Pop(x5, x6, x7, x8);
@@ -14163,16 +14184,16 @@ TEST_F(AssemblerArm64Test, copy_noop) {
   __ Push(x1, x2, x3, x4);
 
   // src < dst, count == 0
-  __ SlotAddress(c5, 3, kXRegSize);
-  __ SlotAddress(c6, 2, kXRegSize);
+  DoubleWordSlotAddress(masm, x5, 3);
+  DoubleWordSlotAddress(masm, x6, 2);
   __ Mov(x7, 0);
-  __ CopyDoubleWords(c5, c6, x7, MacroAssembler::kSrcLessThanDst);
+  __ CopyDoubleWords(x5.C(), x6.C(), x7, MacroAssembler::kSrcLessThanDst);
 
   // dst < src, count == 0
-  __ SlotAddress(c5, 2, kXRegSize);
-  __ SlotAddress(c6, 3, kXRegSize);
+  DoubleWordSlotAddress(masm, x5, 2);
+  DoubleWordSlotAddress(masm, x6, 3);
   __ Mov(x7, 0);
-  __ CopyDoubleWords(c5, c6, x7, MacroAssembler::kDstLessThanSrc);
+  __ CopyDoubleWords(x5.C(), x6.C(), x7, MacroAssembler::kDstLessThanSrc);
 
   __ Pop(x1, x2, x3, x4);
   __ Pop(x5, x6, x7, x8);
