@@ -1261,28 +1261,28 @@ builtin WasmStringEncodeWtf16Array(
         torque_internal::TimesSizeOf<char16>(Convert<intptr>(start));
     const arrayContent = torque_internal::unsafe::NewMutableSlice<char16>(
         array, byteOffset, string.length_intptr);
-    if (string.StringInstanceType().representation ==
-        StringRepresentationTag::kExternalStringTag) {
-      @if(CHERI_PURECAP) {
+    @if(CHERI_PURECAP) {
+      if (string.StringInstanceType().representation ==
+          StringRepresentationTag::kExternalStringTag) {
         CopyExternalStringToWtf16Array(string, arrayContent);
+        return Unsigned(string.length);
       }
-    } else {
-      try {
-        StringToSlice(string) otherwise OneByte, TwoByte;
-      } label OneByte(slice: ConstSlice<char8>) {
-        let fromIt = slice.Iterator();
-        let toIt = arrayContent.Iterator();
-        while (true) {
-          let toRef = toIt.NextReference() otherwise break;
-          *toRef = %RawDownCast<char16>(Convert<uint16>(fromIt.NextNotEmpty()));
-        }
-      } label TwoByte(slice: ConstSlice<char16>) {
-        let fromIt = slice.Iterator();
-        let toIt = arrayContent.Iterator();
-        while (true) {
-          let toRef = toIt.NextReference() otherwise break;
-          *toRef = fromIt.NextNotEmpty();
-        }
+    }
+    try {
+      StringToSlice(string) otherwise OneByte, TwoByte;
+    } label OneByte(slice: ConstSlice<char8>) {
+      let fromIt = slice.Iterator();
+      let toIt = arrayContent.Iterator();
+      while (true) {
+        let toRef = toIt.NextReference() otherwise break;
+        *toRef = %RawDownCast<char16>(Convert<uint16>(fromIt.NextNotEmpty()));
+      }
+    } label TwoByte(slice: ConstSlice<char16>) {
+      let fromIt = slice.Iterator();
+      let toIt = arrayContent.Iterator();
+      while (true) {
+        let toRef = toIt.NextReference() otherwise break;
+        *toRef = fromIt.NextNotEmpty();
       }
     }
     return Unsigned(string.length);
