@@ -2567,21 +2567,26 @@ template("run_mksnapshot") {
     suffix = "_$name"
   }
   action("run_mksnapshot_" + name) {
-    if (is_cheri && (v8_snapshot_toolchain != v8_cheri_snapshot_toolchain)) {
-      deps = [ ":mksnapshot($v8_cheri_snapshot_toolchain)" ]
+    _mksnapshot_label = ":mksnapshot($v8_mksnapshot_toolchain)"
+    _mksnapshot = rebase_path(
+            get_label_info(_mksnapshot_label, "root_out_dir") + "/mksnapshot",
+            root_build_dir)
+    _run_remotely = v8_mksnapshot_toolchain != v8_snapshot_toolchain &&
+                    snapshot_remote_host != ""
+    deps = [ _mksnapshot_label ]
 
-      if (snapshot_remote_host != "") {
-        # if a remote host is available
+    if (v8_mksnapshot_toolchain != v8_snapshot_toolchain) {
+      if (_run_remotely) {
         script = "tools/snapshot/remote_mksnapshot.py"
+        inputs = [ "tools/snapshot/remote_runner.py" ]
       } else {
         script = "tools/run.py"
       }
     } else {
-      deps = [ ":mksnapshot($v8_snapshot_toolchain)" ]
       if (v8_verify_deterministic_mksnapshot) {
         # We archive the snapshot executable when verifying snapshot
         # determinism to ease debugging.
-        data_deps = [ ":mksnapshot($v8_snapshot_toolchain)" ]
+        data_deps = [ _mksnapshot_label ]
       }
 
       if (is_msan) {
@@ -2613,9 +2618,8 @@ template("run_mksnapshot") {
 
     data = []
 
-    if (is_cheri && (v8_snapshot_toolchain != v8_cheri_snapshot_toolchain)) {
-      assert(v8_cheri_snapshot_toolchain != "")
-      if (snapshot_remote_host != "") {
+    if (v8_mksnapshot_toolchain != v8_snapshot_toolchain) {
+      if (_run_remotely) {
         # Connect to a remote runner
         args = [
           # Arguments to remote_mksnapshot.py
@@ -2623,21 +2627,16 @@ template("run_mksnapshot") {
           "${snapshot_remote_port}",
           "${snapshot_remote_sshkey}",
           "${snapshot_remote_dir}",
-          rebase_path(get_label_info(":mksnapshot($v8_cheri_snapshot_toolchain)",
-                                     "root_out_dir") + "/mksnapshot",
-                      root_build_dir),
+          _mksnapshot,
           rebase_path("$root_out_dir/snapshot_blob${suffix}.bin", root_build_dir),
           rebase_path("$target_gen_dir/embedded${suffix}.S", root_build_dir),
           rebase_path("$target_gen_dir/snapshot${suffix}.cc", root_build_dir),
           rebase_path("$target_gen_dir/src/builtins/builtins-effects${suffix}.cc", root_build_dir),
 
           # Start of command
-          "./" + rebase_path(get_label_info(":mksnapshot($v8_cheri_snapshot_toolchain)",
-                                            "root_out_dir") + "/mksnapshot",
-                            root_build_dir),
+          "./" + _mksnapshot,
           "--turbo_instruction_scheduling",
           "--stress-turbo-late-spilling",
-          "--embedded_src",
           # mksnapshot runs in predictable mode to create deterministic snapshots.
           # Note this flag is also set implicitly by mksnapshot itself (see
           # mksnapshot.cc). We set it here as well for clarity.
@@ -2658,14 +2657,6 @@ template("run_mksnapshot") {
           "--embedded_src",
           rebase_path("$target_gen_dir/embedded${suffix}.S", root_build_dir),
         ]
-        if (is_DEBUG_defined && name == "default") {
-          print("Adding --builtins-effects-src")
-          args += [
-            "--builtins-effects-src",
-            rebase_path("$target_gen_dir/src/builtins/builtins-effects.cc",
-                        root_build_dir),
-          ]
-        }
       } else {
         # Use QEMU usermode
         assert(qemu_user_bin != "")
@@ -2674,9 +2665,7 @@ template("run_mksnapshot") {
           "${qemu_user_bin}",
           "-L",
           "${qemu_user_dylibs}",
-          "./" + rebase_path(get_label_info(":mksnapshot($v8_cheri_snapshot_toolchain)",
-                                            "root_out_dir") + "/mksnapshot",
-                            root_build_dir),
+          "./" + _mksnapshot,
           # Multithreading is not supported in QEMU CHERI
           "--single-threaded",
           "--turbo_instruction_scheduling",
@@ -2731,9 +2720,7 @@ template("run_mksnapshot") {
       }
 
       args += [
-        "./" + rebase_path(get_label_info(":mksnapshot($v8_snapshot_toolchain)",
-                                          "root_out_dir") + "/mksnapshot",
-                           root_build_dir),
+        "./" + _mksnapshot,
         "--turbo_instruction_scheduling",
         "--stress-turbo-late-spilling",
         "--embedded_src",
@@ -2771,6 +2758,7 @@ template("run_mksnapshot") {
     }
 
     if (v8_log_builtins_block_count_input != "") {
+      sources += [ v8_log_builtins_block_count_input ]
       args += [
         "--trace-turbo",
 
@@ -2895,6 +2883,18 @@ template("run_mksnapshot") {
 
     if (v8_enable_verify_heap) {
       args += [ "--verify-heap" ]
+    }
+
+    if (_run_remotely) {
+      _command_args = args
+      args = []
+      foreach(_source, sources) {
+        args += [
+          "--input",
+          rebase_path(_source, root_build_dir),
+        ]
+      }
+      args += _command_args
     }
   }
 }
@@ -7795,8 +7795,7 @@ if (current_toolchain == v8_generator_toolchain) {
   }
 }
 
-if ((!is_cheri && (current_toolchain == v8_snapshot_toolchain)) ||
-    (is_cheri && (current_toolchain == v8_cheri_snapshot_toolchain))) {
+if (current_toolchain == v8_mksnapshot_toolchain) {
   v8_executable("mksnapshot") {
     sources = [
       "src/snapshot/builtins-effects-dummy.cc",
