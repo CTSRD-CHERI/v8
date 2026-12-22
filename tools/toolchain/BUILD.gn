@@ -70,3 +70,31 @@ gcc_toolchain("morello-buildroot") {
   }
 }
 
+# Build for CheriBSD's COMPAT_FREEBSD64 ABI. Pass the target triple explicitly
+# because -no-canonical-prefixes makes the SDK wrappers fall back to the host.
+gcc_toolchain("morello-freebsd64") {
+  toolprefix = "$clang_base_path/bin"
+  cc = "${toolprefix}/clang"
+  cxx = "${toolprefix}/clang++"
+
+  readelf = "${toolprefix}/llvm-readelf"
+  nm = "${toolprefix}/llvm-nm"
+  ar = "${toolprefix}/llvm-ar"
+  ld = cxx
+
+  _target = "--target=aarch64-unknown-freebsd13 -mcpu=rainier -march=morello+noa64c"
+
+  # Select the base-system libc++ headers explicitly for the freebsd64 triple.
+  # V8 needs simdutf's atomic base64 API for shared ArrayBuffers. With libc++
+  # 17, simdutf needs its atomic_ref fallback enabled for freebsd64 as well.
+  extra_cflags = "$_target -DSIMDUTF_ATOMIC_REF=1"
+  extra_cxxflags = "$_target -stdlib=libc++ -DSIMDUTF_ATOMIC_REF=1"
+  extra_asmflags = _target
+  extra_ldflags = "--target=aarch64-unknown-freebsd13 -mcpu=rainier -stdlib=libc++"
+
+  toolchain_args = {
+    current_cpu = "arm64"
+    current_os = "freebsd"
+    is_clang = true
+  }
+}

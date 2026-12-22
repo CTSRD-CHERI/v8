@@ -1,0 +1,9 @@
+# Plain AArch64 release build for CheriBSD's COMPAT_FREEBSD64 ABI.
+import("//cheri/morello-hybrid.gn")
+
+is_component_build = false
+is_debug = false
+v8_optimized_debug = false
+v8_enable_debug_code = false
+v8_enable_slow_dchecks = false
+is_official_build = true

@@ -265,7 +265,7 @@ deps = {
     'condition': 'checkout_fuchsia',
   },
   'third_party/simdutf':
-    Var('chromium_cheri_url') + '/simdutf' + '@' + '0314610cbebca38865c1e016122836ec8956ba73',
+    Var('chromium_cheri_url') + '/simdutf' + '@' + '918dcd9aa71e1ef8663e8160dd5f0537b361f891',
   # Exists for rolling the Fuchsia SDK. Check out of the SDK should always
   # rely on the hook running |update_sdk.py| script below.
   'third_party/fuchsia-sdk/sdk': {
