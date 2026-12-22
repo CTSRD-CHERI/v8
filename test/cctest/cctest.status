@@ -135,7 +135,7 @@
   # to verify this tests assumptions (static_assert). We should improve it and
   # reenable this test.
   'test-torque/TestLoadEliminationVariable': [SKIP],
-  # Late load elimination still fails to prove this assertion on Morello.
+  # Late load elimination cannot fold the tag check on a variable offset.
   'test-torque/TestRedundantArrayElementCheck': [PASS, ['arch == arm64 and is_cheri', SKIP]],
 
   # TODO(391750831, nicohartmann): Currently broken with Turboshaft backend.

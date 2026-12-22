@@ -1322,6 +1322,8 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
   // used for off-heap data, in which case the offset holds the actual address
   // and the data must be untagged (i.e. accessed via the Load-/StoreReference
   // overloads for TNode<UntaggedT>-convertible types below).
+  // On CHERI, a tagged offset supplies the base capability. On-heap stores
+  // use the object as the write-barrier base.
   //
   // TODO(gsps): Remove in favor of flattened {Load,Store}Reference interface.
   struct Reference {
@@ -1343,21 +1345,22 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
       return ReinterpretCast<T>(map);
     }
 
+#if V8_TARGET_CHERI
     Label offset_is_tagged(this), end(this);
-
     TVARIABLE(T, result);
     GotoIf(CapabilityIsTagged(reference.offset), &offset_is_tagged);
-    {
-      CSA_DCHECK(
-          this, CapabilityIsTagged(ReinterpretCast<RawPtrT>(reference.object)));
-      TNode<IntPtrT> offset =
-          IntPtrSub(reference.offset, IntPtrConstant(kHeapObjectTag));
-      CSA_DCHECK(this, TaggedIsNotSmi(reference.object));
-      result = CAST(
-          LoadFromObject(MachineTypeOf<T>::value, reference.object, offset));
-      Goto(&end);
-    }
+    CSA_DCHECK(this,
+               CapabilityIsTagged(ReinterpretCast<RawPtrT>(reference.object)));
+#endif
+    TNode<IntPtrT> offset =
+        IntPtrSub(reference.offset, IntPtrConstant(kHeapObjectTag));
+    CSA_DCHECK(this, TaggedIsNotSmi(reference.object));
+    TNode<T> value =
+        CAST(LoadFromObject(MachineTypeOf<T>::value, reference.object, offset));
 
+#if V8_TARGET_CHERI
+    result = value;
+    Goto(&end);
     BIND(&offset_is_tagged);
     {
       TNode<IntPtrT> offset = IntPtrSub(reference.offset.MarkAsCapability(),
@@ -1370,6 +1373,9 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
 
     BIND(&end);
     return result.value();
+#else
+    return value;
+#endif
   }
   template <class T>
   TNode<T> LoadReference(Reference reference)
@@ -1377,19 +1383,21 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
              is_maybe_weak_v<T>)
   {
     DCHECK(!IsMapOffsetConstant(reference.offset));
+#if V8_TARGET_CHERI
     TVARIABLE(T, result);
     Label offset_is_tagged(this), end(this);
     GotoIf(CapabilityIsTagged(reference.offset), &offset_is_tagged);
-    {
-      CSA_DCHECK(
-          this, CapabilityIsTagged(ReinterpretCast<RawPtrT>(reference.object)));
-      TNode<IntPtrT> offset =
-          IntPtrSub(reference.offset, IntPtrConstant(kHeapObjectTag));
-      result = UncheckedCast<T>(
-          LoadFromObject(MachineTypeOf<T>::value, reference.object, offset));
-      Goto(&end);
-    }
+    CSA_DCHECK(this,
+               CapabilityIsTagged(ReinterpretCast<RawPtrT>(reference.object)));
+#endif
+    TNode<IntPtrT> offset =
+        IntPtrSub(reference.offset, IntPtrConstant(kHeapObjectTag));
+    TNode<T> value = UncheckedCast<T>(
+        LoadFromObject(MachineTypeOf<T>::value, reference.object, offset));
 
+#if V8_TARGET_CHERI
+    result = value;
+    Goto(&end);
     BIND(&offset_is_tagged);
     {
       TNode<IntPtrT> offset = IntPtrSub(reference.offset.MarkAsCapability(),
@@ -1402,6 +1410,9 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
 
     BIND(&end);
     return result.value();
+#else
+    return value;
+#endif
   }
   template <class T>
   void StoreReference(Reference reference, TNode<T> value)
@@ -1421,18 +1432,19 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
       write_barrier = StoreToObjectWriteBarrier::kMap;
     }
 
+#if V8_TARGET_CHERI
     Label offset_is_tagged(this), end(this);
     GotoIf(CapabilityIsTagged(reference.offset), &offset_is_tagged);
-    {
-      CSA_DCHECK(
-          this, CapabilityIsTagged(ReinterpretCast<RawPtrT>(reference.object)));
-      TNode<IntPtrT> offset =
-          IntPtrSub(reference.offset, IntPtrConstant(kHeapObjectTag));
-      CSA_DCHECK(this, TaggedIsNotSmi(reference.object));
-      StoreToObject(rep, reference.object, offset, value, write_barrier);
-      Goto(&end);
-    }
+    CSA_DCHECK(this,
+               CapabilityIsTagged(ReinterpretCast<RawPtrT>(reference.object)));
+#endif
+    TNode<IntPtrT> offset =
+        IntPtrSub(reference.offset, IntPtrConstant(kHeapObjectTag));
+    CSA_DCHECK(this, TaggedIsNotSmi(reference.object));
+    StoreToObject(rep, reference.object, offset, value, write_barrier);
 
+#if V8_TARGET_CHERI
+    Goto(&end);
     BIND(&offset_is_tagged);
     {
       TNode<IntPtrT> offset = IntPtrSub(reference.offset.MarkAsCapability(),
@@ -1444,6 +1456,7 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
     }
 
     BIND(&end);
+#endif
   }
   template <class T>
   void StoreReference(Reference reference, TNode<T> value)
@@ -1452,18 +1465,19 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
     DCHECK(!IsMapOffsetConstant(reference.offset));
     DCHECK_IMPLIES(V8_TARGET_CHERI_BOOL && !COMPRESS_POINTERS_BOOL,
                    reference.object.IsCapability());
+#if V8_TARGET_CHERI
     Label offset_is_tagged(this), end(this);
     GotoIf(CapabilityIsTagged(reference.offset), &offset_is_tagged);
-    {
-      CSA_DCHECK(
-          this, CapabilityIsTagged(ReinterpretCast<RawPtrT>(reference.object)));
-      TNode<IntPtrT> offset =
-          IntPtrSub(reference.offset, IntPtrConstant(kHeapObjectTag));
-      StoreToObject(MachineRepresentationOf<T>::value, reference.object, offset,
-                    value, StoreToObjectWriteBarrier::kNone);
-      Goto(&end);
-    }
+    CSA_DCHECK(this,
+               CapabilityIsTagged(ReinterpretCast<RawPtrT>(reference.object)));
+#endif
+    TNode<IntPtrT> offset =
+        IntPtrSub(reference.offset, IntPtrConstant(kHeapObjectTag));
+    StoreToObject(MachineRepresentationOf<T>::value, reference.object, offset,
+                  value, StoreToObjectWriteBarrier::kNone);
 
+#if V8_TARGET_CHERI
+    Goto(&end);
     BIND(&offset_is_tagged);
     {
       TNode<IntPtrT> offset = IntPtrSub(reference.offset.MarkAsCapability(),
@@ -1476,6 +1490,7 @@ class V8_EXPORT_PRIVATE CodeStubAssembler
     }
 
     BIND(&end);
+#endif
   }
 
   TNode<RawPtrT> GCUnsafeReferenceToRawPtr(TNode<Object> object,
