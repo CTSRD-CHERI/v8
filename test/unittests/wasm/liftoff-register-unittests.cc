@@ -26,6 +26,11 @@
 #include "src/wasm/baseline/liftoff-register.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
+#if V8_TARGET_CHERI && defined(__CHERI_PURE_CAPABILITY__)
+#include "src/wasm/baseline/liftoff-assembler-inl.h"
+#include "test/unittests/test-utils.h"
+#endif
+
 namespace v8 {
 namespace internal {
 namespace wasm {
@@ -71,6 +76,27 @@ TEST_F(WasmRegisterTest, SpreadSetBitsToAdjacentFpRegs) {
   LiftoffRegList actual = input.SpreadSetBitsToAdjacentFpRegs();
   EXPECT_EQ(expected, actual);
 }
+
+#if V8_TARGET_CHERI && defined(__CHERI_PURE_CAPABILITY__)
+using LiftoffAssemblerTest = TestWithZone;
+
+TEST_F(LiftoffAssemblerTest, ProtectedPcIsAtCapabilityCompareExchange) {
+  CpuFeatures::Probe(false);
+  if (!CpuFeatures::IsSupported(LSE)) GTEST_SKIP();
+
+  MacroAssembler assembler(zone(), AssemblerOptions(), CodeObjectRequired::kNo,
+                           NewAssemblerBuffer(256));
+  uint32_t protected_pc = 0;
+  // A separate result register forces a move before the memory instruction.
+  liftoff::AtomicCompareExchangeTagged(&assembler, c0, no_reg, 0, c1, c2, c3,
+                                       &protected_pc);
+
+  ASSERT_LT(protected_pc, static_cast<uint32_t>(assembler.pc_offset()));
+  constexpr Instr register_fields = Cs_mask | Cn_mask | Ct_mask;
+  EXPECT_EQ(CASAL_c,
+            assembler.InstructionAt(protected_pc)->Mask(~register_fields));
+}
+#endif
 
 }  // namespace wasm
 }  // namespace internal

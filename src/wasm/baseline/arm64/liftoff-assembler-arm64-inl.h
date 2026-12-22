@@ -931,7 +931,7 @@ void LiftoffAssembler::Store(Register dst_addr, Register offset_reg,
 namespace liftoff {
 #define __ lasm->
 
-inline Register CalculateActualAddress(LiftoffAssembler* lasm,
+inline Register CalculateActualAddress(MacroAssembler* lasm,
                                        UseScratchRegisterScope& temps,
                                        Register addr_reg, Register offset_reg,
                                        uintptr_t offset_imm) {
@@ -1016,8 +1016,8 @@ inline void AtomicCompareExchangeTagged(Assembler* lasm, Register dst_addr,
   if constexpr (V8_CHERI_PURECAP_BOOL && !COMPRESS_POINTERS_BOOL) {
     if (CpuFeatures::IsSupported(LSE)) {
       CpuFeatureScope scope(lasm, LSE);
-      if (protected_load_pc) *protected_load_pc = lasm->pc_offset();
       if (result != expected) __ capmov(result, expected);
+      if (protected_load_pc) *protected_load_pc = lasm->pc_offset();
       __ casal_c(result, new_value, MemOperand(actual_addr));
     } else {
       Label retry, done;
@@ -1032,9 +1032,10 @@ inline void AtomicCompareExchangeTagged(Assembler* lasm, Register dst_addr,
       __ Bind(&done);
     }
   } else {
-    DCHECK_EQ(result, expected);
     if (CpuFeatures::IsSupported(LSE)) {
       CpuFeatureScope scope(lasm, LSE);
+      // casal overwrites the comparand with the old value.
+      if (result != expected) __ Mov(result, expected);
       if (protected_load_pc) *protected_load_pc = lasm->pc_offset();
       __ casal(result, new_value, MemOperand(actual_addr));
     } else {
