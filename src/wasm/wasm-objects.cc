@@ -16,6 +16,7 @@
 #include <optional>
 
 #include "src/base/iterator.h"
+#include "src/base/macros.h"
 #include "src/base/vector.h"
 #include "src/builtins/builtins-inl.h"
 #include "src/compiler/wasm-compiler.h"
@@ -1651,13 +1652,40 @@ constexpr std::array<uint16_t, 6>
 constexpr std::array<const char*, 6>
     WasmTrustedInstanceData::kProtectedFieldNames;
 
+#if V8_TARGET_CHERI
+// static
+uint8_t* WasmTrustedInstanceData::TightenReservationCapability(
+    uint8_t* mem_start, size_t length) {
+  uint8_t* tightened =
+      static_cast<uint8_t*>(V8_CHERI_SET_BOUNDS_EXACT(mem_start, length));
+  if (V8_CHERI_TAG_GET(tightened)) return tightened;
+#if defined(__CHERI_PURE_CAPABILITY__)
+  // SCBNDSE clears the tag when the exact bounds are not representable or
+  // would widen the source bounds, so make sure the original capability is
+  // still tagged before returning it.
+  CHECK(V8_CHERI_TAG_GET(mem_start));
+#endif
+  return mem_start;
+}
+#endif  // V8_TARGET_CHERI
+
 void WasmTrustedInstanceData::SetRawMemory(int memory_index, uint8_t* mem_start,
                                            size_t mem_size) {
   CHECK_LT(memory_index, module()->memories.size());
 
-  CHECK_LE(mem_size, module()->memories[memory_index].is_memory64()
-                         ? wasm::max_mem64_bytes()
-                         : wasm::max_mem32_bytes());
+  const wasm::WasmMemory& memory = module()->memories[memory_index];
+  CHECK_LE(mem_size, memory.is_memory64() ? wasm::max_mem64_bytes()
+                                          : wasm::max_mem32_bytes());
+
+#if V8_TARGET_CHERI
+  // Tighten the base to the kMaxMemory64Size reservation. If exact bounds
+  // cannot be encoded, keep the mmap capability and rely on the static bounds
+  // check in generated code.
+  if (memory.is_memory64() && memory.bounds_checks == wasm::kTrapHandler) {
+    mem_start = TightenReservationCapability(mem_start, wasm::kMaxMemory64Size);
+  }
+#endif  // V8_TARGET_CHERI
+
   // All memory bases and sizes are stored in a TrustedFixedAddressArray.
   Tagged<TrustedFixedAddressArray> bases_and_sizes = memory_bases_and_sizes();
   bases_and_sizes->set(memory_index * 2, reinterpret_cast<Address>(mem_start));

@@ -292,6 +292,7 @@ v8_source_set("cctest_sources") {
       "wasm/test-run-wasm-wrappers.cc",
       "wasm/test-run-wasm.cc",
       "wasm/test-streaming-compilation.cc",
+      "wasm/test-trap-handler-invariants.cc",
       "wasm/test-wasm-breakpoints.cc",
       "wasm/test-wasm-codegen.cc",
       "wasm/test-wasm-import-wrapper-cache.cc",

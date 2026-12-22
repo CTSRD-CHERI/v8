@@ -60,6 +60,12 @@ namespace trap_handler {
 #define CONTEXT_REG(reg, REG) &uc->uc_mcontext->__ss.__x[REG]
 #elif V8_OS_DARWIN
 #define CONTEXT_REG(reg, REG) &uc->uc_mcontext->__ss.__##reg
+#elif V8_OS_FREEBSD && V8_HOST_ARCH_ARM64
+#if defined(__CHERI_PURE_CAPABILITY__)
+#define CONTEXT_REG(reg, REG) &uc->uc_mcontext.mc_capregs.cap_x[REG]
+#else
+#define CONTEXT_REG(reg, REG) &uc->uc_mcontext.mc_gpregs.gp_x[REG]
+#endif
 #elif V8_OS_FREEBSD
 #define CONTEXT_REG(reg, REG) &uc->uc_mcontext.mc_##reg
 #else
@@ -74,6 +80,12 @@ namespace trap_handler {
 #define CONTEXT_PC() &uc->uc_mcontext.__pc
 #elif V8_OS_LINUX && V8_HOST_ARCH_RISCV64
 #define CONTEXT_PC() &uc->uc_mcontext.__gregs[REG_PC]
+#elif V8_OS_FREEBSD && V8_HOST_ARCH_ARM64
+#if defined(__CHERI_PURE_CAPABILITY__)
+#define CONTEXT_PC() &uc->uc_mcontext.mc_capregs.cap_elr
+#else
+#define CONTEXT_PC() &uc->uc_mcontext.mc_gpregs.gp_elr
+#endif
 #endif
 
 bool IsKernelGeneratedSignal(siginfo_t* info) {

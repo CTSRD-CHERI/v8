@@ -7871,7 +7871,8 @@ class TurboshaftGraphBuildingInterface
         // accesses.
         V<Word32> cond = __ Uint64LessThan(
             V<Word64>::Cast(converted_index),
-            __ Word64Constant(uint64_t{wasm::kMaxMemory64Size - end_offset}));
+            __ Word64Constant(
+                static_cast<uint64_t>(wasm::kMaxMemory64Size - end_offset)));
         __ TrapIfNot(cond, TrapId::kTrapMemOutOfBounds);
       }
       return {converted_index, compiler::BoundsCheckResult::kTrapHandler};

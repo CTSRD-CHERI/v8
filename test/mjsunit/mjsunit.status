@@ -885,11 +885,15 @@
   'wasm/enter-and-leave-debug-state': [SKIP],
   'wasm/inlining-multi-instance': [SKIP],
   'wasm/inlining-mutable-instance-fields': [SKIP],
+  'wasm/memory32-trap-message': [SKIP],
+  'wasm/memory64-oob-wrap': [SKIP],
   'wasm/nan-constant': [SKIP],
   'wasm/recognize-imports': [SKIP],
   'wasm/simd-relaxed-lane-select': [SKIP],
   'wasm/speculative-inlining': [SKIP],
   'wasm/stringrefs-regressions': [SKIP],
+  'wasm/trap-handler-memory-strategy': [SKIP],
+  'wasm/trap-handler-memory-strategy-explicit': [SKIP],
 
   # Tests using %WasmGenerateRandomModule() (require compilation)
   'regress/wasm/regress-369652650': [SKIP],
@@ -2555,6 +2559,7 @@
   'wasm/jspi-generic-wrapper': [SKIP],
   'wasm/jspi-no-stress': [SKIP],
   'wasm/jspi-notraps': [SKIP],
+  'wasm/jspi-trap-handler-oob': [SKIP],
   'regress/wasm/regress-v8-14471': [SKIP],
   'regress/wasm/regress-336852356': [SKIP],
   'regress/wasm/regress-336358915': [SKIP],

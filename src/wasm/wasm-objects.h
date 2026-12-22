@@ -710,6 +710,13 @@ class V8_EXPORT_PRIVATE WasmTrustedInstanceData : public ExposedTrustedObject {
 
   void SetRawMemory(int memory_index, uint8_t* mem_start, size_t mem_size);
 
+#if V8_TARGET_CHERI
+  // Returns mem_start with exact bounds of length when representable, or
+  // returns it unchanged.
+  static uint8_t* TightenReservationCapability(uint8_t* mem_start,
+                                               size_t length);
+#endif  // V8_TARGET_CHERI
+
 #if V8_ENABLE_DRUMBRAKE
   // Get the interpreter object associated with the given wasm object.
   // If no interpreter object exists yet, it is created automatically.

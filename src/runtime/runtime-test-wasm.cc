@@ -4,6 +4,7 @@
 
 #include <cinttypes>
 #include <cstring>
+#include <optional>
 
 #include "include/v8-wasm.h"
 #include "src/base/memory.h"
@@ -425,6 +426,79 @@ RUNTIME_FUNCTION(Runtime_IsWasmTrapHandlerEnabled) {
 RUNTIME_FUNCTION(Runtime_IsWasmPartialOOBWriteNoop) {
   DisallowGarbageCollection no_gc;
   return isolate->heap()->ToBoolean(wasm::kPartialOOBWritesAreNoops);
+}
+
+// Reports whether the backing store has guard regions. They can coexist with
+// explicit bounds checks (--wasm-enforce-bounds-checks, asm.js).
+RUNTIME_FUNCTION(Runtime_WasmMemoryHasGuardRegions) {
+  HandleScope scope(isolate);
+  if (args.length() != 1 || !IsWasmMemoryObject(args[0])) {
+    return CrashUnlessFuzzing(isolate);
+  }
+  DirectHandle<WasmMemoryObject> memory = args.at<WasmMemoryObject>(0);
+  std::shared_ptr<BackingStore> backing_store =
+      memory->array_buffer()->GetBackingStore();
+  return isolate->heap()->ToBoolean(backing_store->has_guard_regions());
+}
+
+namespace {
+
+struct MemoryProbeTarget {
+  DirectHandle<WasmTrustedInstanceData> instance_data;
+  const wasm::WasmMemory* memory;
+  int memory_index;
+};
+
+std::optional<MemoryProbeTarget> GetMemoryProbeTarget(Isolate* isolate,
+                                                      RuntimeArguments args) {
+  if (args.length() != 2 || !IsWasmInstanceObject(args[0]) || !IsSmi(args[1]) ||
+      args.smi_value_at(1) < 0) {
+    return {};
+  }
+  DirectHandle<WasmInstanceObject> instance = args.at<WasmInstanceObject>(0);
+  int memory_index = args.smi_value_at(1);
+  DirectHandle<WasmTrustedInstanceData> instance_data{
+      instance->trusted_data(isolate), isolate};
+  const wasm::WasmModule* module = instance_data->module();
+  if (memory_index >= static_cast<int>(module->memories.size())) {
+    return {};
+  }
+  return MemoryProbeTarget{instance_data, &module->memories[memory_index],
+                           memory_index};
+}
+
+}  // namespace
+
+// Reports whether this memory uses the trap handler for bounds checks.
+// %IsWasmTrapHandlerEnabled() reports whether the handler is installed.
+RUNTIME_FUNCTION(Runtime_WasmMemoryUsesTrapHandler) {
+  HandleScope scope(isolate);
+  std::optional<MemoryProbeTarget> target = GetMemoryProbeTarget(isolate, args);
+  if (!target.has_value()) return CrashUnlessFuzzing(isolate);
+  return isolate->heap()->ToBoolean(target->memory->bounds_checks ==
+                                    wasm::kTrapHandler);
+}
+
+// On purecap, checks that the memory64 trap-handler base is tagged and spans
+// the full kMaxMemory64Size reservation. Exact tightening is best effort, so
+// the mmap fallback is accepted. Non-purecap builds only check the memory type
+// and strategy.
+RUNTIME_FUNCTION(Runtime_WasmMemoryTrapHandlerBoundsAreValid) {
+  HandleScope scope(isolate);
+  std::optional<MemoryProbeTarget> target = GetMemoryProbeTarget(isolate, args);
+  if (!target.has_value()) return CrashUnlessFuzzing(isolate);
+  const wasm::WasmMemory& memory = *target->memory;
+  if (!memory.is_memory64() || memory.bounds_checks != wasm::kTrapHandler) {
+    return isolate->heap()->ToBoolean(false);
+  }
+#if defined(__CHERI_PURE_CAPABILITY__)
+  uint8_t* base = target->instance_data->memory_base(target->memory_index);
+  return isolate->heap()->ToBoolean(V8_CHERI_TAG_GET(base) &&
+                                    V8_CHERI_LENGTH_GET(base) >=
+                                        wasm::kMaxMemory64Size);
+#else
+  return isolate->heap()->ToBoolean(true);
+#endif
 }
 
 RUNTIME_FUNCTION(Runtime_GenerateWasmCompilationHints) {

@@ -200,6 +200,9 @@ RUNTIME_FUNCTION(Runtime_TrapHandlerThrowWasmError) {
   HandleScope scope(isolate);
   FrameFinder<WasmFrame> frame_finder(isolate, {StackFrame::EXIT});
   WasmFrame* frame = frame_finder.frame();
+  // Keep the trap return marker when locating the faulting opcode.
+  WasmFrame::ScopedTrapHandlerFaultingFrame faulting_frame_scope(
+      frame->fp(), frame->faulting_code_offset());
   // TODO(ahaas): We cannot use frame->position() here because for inlined
   // function it does not return the correct source position. We should remove
   // frame->position() to avoid problems in the future.
