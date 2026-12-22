@@ -443,19 +443,15 @@ void MacroAssembler::Mov(const Register& rd, const Operand& operand,
   } else if (operand.IsImmediate()) {
 #ifdef __CHERI_PURE_CAPABILITY__
     if (dst.IsC() && V8_CHERI_TAG_GET(operand.ImmediateValue())) {
-#else
-    if (false && dst.IsC()) {
-#endif
-      // In the case where we have a tagged pointer, we need to generate a
-      // constant pool and perform a pcrel load-literal in order to preserve the
-      // tag.
+      // Load the literal from the constant pool to preserve its tag.
       Ldr(dst, operand);
-      return;
     } else {
-      // Call the macro assembler for generic immediates.
       Mov(dst.X(), operand.ImmediateValue());
-      return;
     }
+#else
+    Mov(dst, operand.ImmediateValue());
+#endif
+    return;
   } else if (operand.IsShiftedRegister() && (operand.shift_amount() != 0)) {
     // Emit a shift instruction if moving a shifted register. This operation
     // could also be achieved using an orr instruction (like orn used by Mvn),
