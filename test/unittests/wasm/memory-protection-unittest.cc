@@ -260,8 +260,9 @@ TEST_P(ParameterizedMemoryProtectionTestWithSignalHandling, TestSignalHandler) {
         },
         // Check that the subprocess tried to write, but did not succeed.
         ::testing::AnyOf(
-            // non-sanitizer builds:
+            // Non-sanitizer builds may print a fatal-signal trace.
             ::testing::EndsWith("Writing to code.\n"),
+            ::testing::HasSubstr("Writing to code.\nReceived signal 11"),
             // ASan:
             ::testing::HasSubstr("Writing to code.\n"
                                  "AddressSanitizer:DEADLYSIGNAL"),
