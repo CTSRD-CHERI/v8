@@ -101,7 +101,8 @@ bool AddressSpaceReservation::AllocateShared(void* address, size_t size,
          MAP_FAILED;
 }
 
-bool AddressSpaceReservation::FreeShared(void* address, size_t size) {
+bool AddressSpaceReservation::FreeShared(void* address, size_t size,
+                                         OS::MemoryPermission) {
   DCHECK(Contains(address, size));
   return mmap(address, size, PROT_NONE, MAP_FIXED | MAP_PRIVATE, -1, 0) !=
          MAP_FAILED;
@@ -144,7 +145,7 @@ bool OS::DiscardSystemPages(void* address, size_t size) {
 }
 
 // static
-bool OS::DecommitPages(void* address, size_t size) {
+bool OS::DecommitPages(void* address, size_t size, MemoryPermission) {
   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
   DCHECK_EQ(0, size % CommitPageSize());
   return true;

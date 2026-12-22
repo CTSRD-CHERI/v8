@@ -164,8 +164,10 @@ bool PageAllocator::DiscardSystemPages(void* address, size_t size) {
   return base::OS::DiscardSystemPages(address, size);
 }
 
-bool PageAllocator::DecommitPages(void* address, size_t size) {
-  return base::OS::DecommitPages(address, size);
+bool PageAllocator::DecommitPages(void* address, size_t size,
+                                  Permission max_access) {
+  return base::OS::DecommitPages(
+      address, size, static_cast<base::OS::MemoryPermission>(max_access));
 }
 
 bool PageAllocator::SealPages(void* address, size_t size) {

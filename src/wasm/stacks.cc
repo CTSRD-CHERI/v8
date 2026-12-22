@@ -95,7 +95,8 @@ StackMemory::StackSegment::StackSegment(size_t pages) {
 StackMemory::StackSegment::~StackSegment() {
   PageAllocator* allocator = GetPlatformPageAllocator();
   size_t page_size = allocator->AllocatePageSize();
-  if (!allocator->DecommitPages(limit_ - page_size, size_ + 2 * page_size)) {
+  if (!allocator->DecommitPages(limit_ - page_size, size_ + 2 * page_size,
+                                PageAllocator::kReadWrite)) {
     V8::FatalProcessOutOfMemory(nullptr, "Decommit stack memory");
   }
 }

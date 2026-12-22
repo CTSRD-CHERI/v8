@@ -86,7 +86,7 @@ Address VirtualAddressSpace::AllocatePages(Address hint, size_t size,
   return reinterpret_cast<Address>(
       OS::Allocate(reinterpret_cast<void*>(hint), size, alignment,
                    static_cast<OS::MemoryPermission>(permissions),
-                   static_cast<OS::MemoryPermission>(max_page_permissions())));
+                   static_cast<OS::MemoryPermission>(max_permissions)));
 }
 
 void VirtualAddressSpace::FreePages(Address address, size_t size) {
@@ -103,10 +103,9 @@ bool VirtualAddressSpace::SetPagePermissions(Address address, size_t size,
   DCHECK(IsAligned(size, page_size()));
   DCHECK(IsSubset(max_permissions, max_page_permissions()));
 
-  return OS::SetPermissions(
-      reinterpret_cast<void*>(address), size,
-      static_cast<OS::MemoryPermission>(permissions),
-      static_cast<OS::MemoryPermission>(max_page_permissions()));
+  return OS::SetPermissions(reinterpret_cast<void*>(address), size,
+                            static_cast<OS::MemoryPermission>(permissions),
+                            static_cast<OS::MemoryPermission>(max_permissions));
 }
 
 bool VirtualAddressSpace::AllocateGuardRegion(Address address, size_t size) {
@@ -187,10 +186,9 @@ bool VirtualAddressSpace::RecommitPages(Address address, size_t size,
   DCHECK(IsAligned(size, page_size()));
   DCHECK(IsSubset(max_permissions, max_page_permissions()));
 
-  return OS::RecommitPages(
-      reinterpret_cast<void*>(address), size,
-      static_cast<OS::MemoryPermission>(permissions),
-      static_cast<OS::MemoryPermission>(max_page_permissions()));
+  return OS::RecommitPages(reinterpret_cast<void*>(address), size,
+                           static_cast<OS::MemoryPermission>(permissions),
+                           static_cast<OS::MemoryPermission>(max_permissions));
 }
 
 bool VirtualAddressSpace::DiscardSystemPages(Address address, size_t size) {
@@ -200,11 +198,14 @@ bool VirtualAddressSpace::DiscardSystemPages(Address address, size_t size) {
   return OS::DiscardSystemPages(reinterpret_cast<void*>(address), size);
 }
 
-bool VirtualAddressSpace::DecommitPages(Address address, size_t size) {
+bool VirtualAddressSpace::DecommitPages(Address address, size_t size,
+                                        PagePermissions max_permissions) {
   DCHECK(IsAligned(address, page_size()));
   DCHECK(IsAligned(size, page_size()));
+  DCHECK(IsSubset(max_permissions, max_page_permissions()));
 
-  return OS::DecommitPages(reinterpret_cast<void*>(address), size);
+  return OS::DecommitPages(reinterpret_cast<void*>(address), size,
+                           static_cast<OS::MemoryPermission>(max_permissions));
 }
 
 void VirtualAddressSpace::FreeSubspace(VirtualAddressSubspace* subspace) {
@@ -307,7 +308,9 @@ void VirtualAddressSubspace::FreePages(Address address, size_t size) {
   // The order here is important: on Windows, the allocation first has to be
   // freed to a placeholder before the placeholder can be merged (during the
   // merge_callback) with any surrounding placeholder mappings.
-  if (!reservation_.Free(reinterpret_cast<void*>(address), size)) {
+  if (!reservation_.Free(
+          reinterpret_cast<void*>(address), size,
+          static_cast<OS::MemoryPermission>(max_page_permissions()))) {
     // This can happen due to an out-of-memory condition, such as running out
     // of available VMAs for the process.
     FatalOOM(OOMType::kProcess, "VirtualAddressSubspace::FreePages");
@@ -395,7 +398,9 @@ void VirtualAddressSubspace::FreeSharedPages(Address address, size_t size) {
   // The order here is important: on Windows, the allocation first has to be
   // freed to a placeholder before the placeholder can be merged (during the
   // merge_callback) with any surrounding placeholder mappings.
-  CHECK(reservation_.FreeShared(reinterpret_cast<void*>(address), size));
+  CHECK(reservation_.FreeShared(
+      reinterpret_cast<void*>(address), size,
+      static_cast<OS::MemoryPermission>(max_page_permissions())));
   CHECK_EQ(size, region_allocator_.FreeRegion(address));
 }
 
@@ -466,12 +471,15 @@ bool VirtualAddressSubspace::DiscardSystemPages(Address address, size_t size) {
                                          size);
 }
 
-bool VirtualAddressSubspace::DecommitPages(Address address, size_t size) {
+bool VirtualAddressSubspace::DecommitPages(Address address, size_t size,
+                                           PagePermissions max_permissions) {
   DCHECK(IsAligned(address, page_size()));
   DCHECK(IsAligned(size, page_size()));
+  DCHECK(IsSubset(max_permissions, max_page_permissions()));
 
-  bool success =
-      reservation_.DecommitPages(reinterpret_cast<void*>(address), size);
+  bool success = reservation_.DecommitPages(
+      reinterpret_cast<void*>(address), size,
+      static_cast<OS::MemoryPermission>(max_page_permissions()));
 
 #if V8_HAS_PKU_SUPPORT
   if (success && pkey_) {

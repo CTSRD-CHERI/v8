@@ -48,7 +48,8 @@ bool VirtualAddressSpacePageAllocator::ReleasePages(void* ptr, size_t size,
   // Will fail if the allocation was resized previously, which is desired.
   Address address = reinterpret_cast<Address>(ptr);
   resized_allocations_.insert({address, size});
-  CHECK(vas_->DecommitPages(address + new_size, size - new_size));
+  CHECK(vas_->DecommitPages(address + new_size, size - new_size,
+                            vas_->max_page_permissions()));
   return true;
 }
 
@@ -73,9 +74,10 @@ bool VirtualAddressSpacePageAllocator::DiscardSystemPages(void* address,
   return vas_->DiscardSystemPages(reinterpret_cast<Address>(address), size);
 }
 
-bool VirtualAddressSpacePageAllocator::DecommitPages(void* address,
-                                                     size_t size) {
-  return vas_->DecommitPages(reinterpret_cast<Address>(address), size);
+bool VirtualAddressSpacePageAllocator::DecommitPages(void* address, size_t size,
+                                                     Permission max_access) {
+  return vas_->DecommitPages(reinterpret_cast<Address>(address), size,
+                             static_cast<PagePermissions>(max_access));
 }
 
 bool VirtualAddressSpacePageAllocator::SealPages(void* address, size_t size) {

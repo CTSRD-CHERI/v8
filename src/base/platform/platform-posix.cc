@@ -221,7 +221,8 @@ int GetProtectionFromMemoryPermission(OS::MemoryPermission access,
 				      OS::MemoryPermission max_access) {
   int prot = GetProtectionFromMemoryPermission(access);
   switch (max_access) {
-#ifdef __CHERI_PURE_CAPABILITY__
+#ifdef PROT_MAX
+    // Set the mapping's ceiling at mmap time so mprotect can add access later.
     case OS::MemoryPermission::kNoAccessWillJitLater:
       return PROT_MAX(PROT_READ | PROT_WRITE | PROT_EXEC) | prot;
     case OS::MemoryPermission::kRead:
@@ -701,7 +702,8 @@ bool OS::DiscardSystemPages(void* address, size_t size) {
 #if !defined(_AIX)
 // See AIX version for details.
 // static
-bool OS::DecommitPages(void* address, size_t size) {
+bool OS::DecommitPages(void* address, size_t size,
+                       MemoryPermission max_access) {
   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
   DCHECK_EQ(0, size % CommitPageSize());
   // From https://pubs.opengroup.org/onlinepubs/9699919799/functions/mmap.html:
@@ -710,18 +712,14 @@ bool OS::DecommitPages(void* address, size_t size) {
   // shall be removed, as if by an appropriate call to munmap(), before the new
   // mapping is established." As a consequence, the memory will be
   // zero-initialized on next access.
-#if defined(__CHERI_PURE_CAPABILITY__)
-  int flags = MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE | MAP_NOCORE;
-  // XXX(cheri): When calling mmap() on decommiting pages, if prot_max is not
-  // set, it will become zero, therefore new allocations which try to mprotect
-  // to get read/write permissions will fail. We hardcode this here for now. A
-  // better solution is needed to preserve the prot_max from allocation.
-  void* ret = mmap(address, size, PROT_NONE | PROT_MAX(PROT_READ | PROT_WRITE),
-#else
   int flags = MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE;
-  void* ret = mmap(address, size, PROT_NONE,
+#ifdef PROT_MAX
+  flags |= MAP_NOCORE;
 #endif
-                   flags, -1, 0);
+  // MAP_FIXED replaces the mapping, including its maximum permissions.
+  int prot = GetProtectionFromMemoryPermission(MemoryPermission::kNoAccess,
+                                               max_access);
+  void* ret = mmap(address, size, prot, flags, -1, 0);
   if (V8_UNLIKELY(ret == MAP_FAILED)) {
     // Decommitting pages can fail if the limit of VMAs is exceeded.
     CHECK_EQ(ENOMEM, errno);
@@ -1216,9 +1214,10 @@ bool AddressSpaceReservation::Allocate(void* address, size_t size,
   return OS::SetPermissions(address, size, access, max_access);
 }
 
-bool AddressSpaceReservation::Free(void* address, size_t size) {
+bool AddressSpaceReservation::Free(void* address, size_t size,
+                                   OS::MemoryPermission max_access) {
   DCHECK(Contains(address, size));
-  return OS::DecommitPages(address, size);
+  return OS::DecommitPages(address, size, max_access);
 }
 
 // z/OS specific implementation in platform-zos.cc.
@@ -1238,13 +1237,16 @@ bool AddressSpaceReservation::AllocateShared(void* address, size_t size,
 }
 #endif  // !defined(V8_OS_DARWIN)
 
-bool AddressSpaceReservation::FreeShared(void* address, size_t size) {
+bool AddressSpaceReservation::FreeShared(void* address, size_t size,
+                                         OS::MemoryPermission max_access) {
   DCHECK(Contains(address, size));
   int flags = MAP_FIXED | MAP_ANONYMOUS | MAP_PRIVATE;
 #if V8_OS_FREEBSD
   flags |= MAP_NOCORE;
 #endif  // V8_OS_FREEBSD
-  return mmap(address, size, PROT_NONE, flags, -1, 0) == address;
+  int prot = GetProtectionFromMemoryPermission(OS::MemoryPermission::kNoAccess,
+                                               max_access);
+  return mmap(address, size, prot, flags, -1, 0) == address;
 }
 #endif  // !V8_OS_ZOS
 
@@ -1267,9 +1269,10 @@ bool AddressSpaceReservation::DiscardSystemPages(void* address, size_t size) {
   return OS::DiscardSystemPages(address, size);
 }
 
-bool AddressSpaceReservation::DecommitPages(void* address, size_t size) {
+bool AddressSpaceReservation::DecommitPages(void* address, size_t size,
+                                            OS::MemoryPermission max_access) {
   DCHECK(Contains(address, size));
-  return OS::DecommitPages(address, size);
+  return OS::DecommitPages(address, size, max_access);
 }
 
 #endif  // !V8_OS_CYGWIN && !V8_OS_FUCHSIA

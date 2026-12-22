@@ -93,7 +93,8 @@ void SegmentedTable<Entry, size>::Initialize() {
         PagePermissions::kNoAccess, PagePermissions::kReadWrite);
     if (reservation_base) {
       vas_ = new base::EmulatedVirtualAddressSubspace(
-          root_space, reservation_base, kReservationSize, kReservationSize);
+          root_space, reservation_base, kReservationSize, kReservationSize,
+          PagePermissions::kReadWrite);
     }
   }
   if (!vas_) {

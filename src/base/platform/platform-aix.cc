@@ -185,7 +185,7 @@ Stack::StackSlot Stack::ObtainCurrentThreadStackStart() {
 }
 
 // static
-bool OS::DecommitPages(void* address, size_t size) {
+bool OS::DecommitPages(void* address, size_t size, MemoryPermission) {
   // The difference between this implementation and the alternative under
   // platform-posix.cc is that on AIX, calling mmap on a pre-designated address
   // with MAP_FIXED will fail and return -1 unless the application has requested

@@ -450,7 +450,8 @@ class V8_BASE_EXPORT OS {
   V8_WARN_UNUSED_RESULT static bool DiscardSystemPages(void* address,
                                                        size_t size);
 
-  V8_WARN_UNUSED_RESULT static bool DecommitPages(void* address, size_t size);
+  V8_WARN_UNUSED_RESULT static bool DecommitPages(void* address, size_t size,
+                                                  MemoryPermission max_access);
 
   V8_WARN_UNUSED_RESULT static bool SealPages(void* address, size_t size);
 
@@ -511,7 +512,8 @@ class V8_BASE_EXPORT AddressSpaceReservation {
   V8_WARN_UNUSED_RESULT bool Allocate(void* address, size_t size,
                                       OS::MemoryPermission access,
                                       OS::MemoryPermission max_access);
-  V8_WARN_UNUSED_RESULT bool Free(void* address, size_t size);
+  V8_WARN_UNUSED_RESULT bool Free(void* address, size_t size,
+                                  OS::MemoryPermission max_access);
 
   V8_WARN_UNUSED_RESULT bool AllocateShared(void* address, size_t size,
                                             OS::MemoryPermission access,
@@ -519,7 +521,8 @@ class V8_BASE_EXPORT AddressSpaceReservation {
                                             SharedMemoryHandle handle,
                                             uint64_t offset);
 
-  V8_WARN_UNUSED_RESULT bool FreeShared(void* address, size_t size);
+  V8_WARN_UNUSED_RESULT bool FreeShared(void* address, size_t size,
+                                        OS::MemoryPermission max_access);
 
   V8_WARN_UNUSED_RESULT bool SetPermissions(void* address, size_t size,
                                             OS::MemoryPermission access,
@@ -531,7 +534,8 @@ class V8_BASE_EXPORT AddressSpaceReservation {
 
   V8_WARN_UNUSED_RESULT bool DiscardSystemPages(void* address, size_t size);
 
-  V8_WARN_UNUSED_RESULT bool DecommitPages(void* address, size_t size);
+  V8_WARN_UNUSED_RESULT bool DecommitPages(void* address, size_t size,
+                                           OS::MemoryPermission max_access);
 
   V8_WARN_UNUSED_RESULT std::optional<AddressSpaceReservation>
   CreateSubReservation(void* address, size_t size,

@@ -221,16 +221,16 @@ VirtualMemory::VirtualMemory() = default;
 VirtualMemory::VirtualMemory(v8::PageAllocator* page_allocator, size_t size,
                              PageAllocator::AllocationHint hint,
                              size_t alignment,
-                             PageAllocator::Permission permissions)
+                             PageAllocator::Permission permissions,
+                             PageAllocator::Permission max_access)
     : page_allocator_(page_allocator) {
   DCHECK_NOT_NULL(page_allocator);
   DCHECK(IsAligned(size, page_allocator_->CommitPageSize()));
   const size_t page_size = page_allocator_->AllocatePageSize();
   alignment = RoundUp(alignment, page_size);
-  // TODO(ds815): Actually check if permissions has a sensible value here.
   Address address = reinterpret_cast<Address>(
       AllocatePages(page_allocator_, RoundUp(size, page_size), alignment,
-                    permissions, PageAllocator::kReadWriteExecute, hint));
+                    permissions, max_access, hint));
   if (address != kNullAddress) {
     DCHECK(IsAligned(address, alignment));
     region_ = base::AddressRegion(address, size);
@@ -360,7 +360,8 @@ bool VirtualMemoryCage::InitReservation(
     VirtualMemory reservation(params.page_allocator, params.reservation_size,
                               v8::PageAllocator::AllocationHint().WithAddress(
                                   reinterpret_cast<void*>(hint)),
-                              params.base_alignment, params.permissions);
+                              params.base_alignment, params.permissions,
+                              params.max_access);
     // The virtual memory reservation fails only due to OOM.
     if (!reservation.IsReserved()) return false;
 
@@ -378,7 +379,7 @@ bool VirtualMemoryCage::InitReservation(
 
   page_allocator_ = std::make_unique<base::BoundedPageAllocator>(
       params.page_allocator, allocatable_base, allocatable_size,
-      params.page_size, params.page_initialization_mode,
+      params.page_size, params.max_access, params.page_initialization_mode,
       params.page_freeing_mode);
   return true;
 }

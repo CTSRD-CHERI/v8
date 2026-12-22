@@ -33,14 +33,9 @@ void TestBasicPageAllocation(v8::VirtualAddressSpace* space) {
   for (size_t i = 0; i < arraysize(allocation_sizes); i++) {
     size_t size = allocation_sizes[i] * KB;
     if (!IsAligned(size, space->allocation_granularity())) continue;
-    Address allocation =
-        space->AllocatePages(VirtualAddressSpace::kNoHint, size, alignment,
-#if defined(__CHERI_PURE_CAPABILITY__)
-                             PagePermissions::kReadWrite,
-                             PagePermissions::kReadWrite);
-#else   // !__CHERI_PURE_CAPABILITY__
-                             PagePermissions::kReadWrite);
-#endif  // !__CHERI_PURE_CAPABILITY__
+    Address allocation = space->AllocatePages(
+        VirtualAddressSpace::kNoHint, size, alignment,
+        PagePermissions::kReadWrite, PagePermissions::kReadWrite);
 
     ASSERT_NE(kNullAddress, allocation);
     EXPECT_GE(allocation, space->base());
@@ -71,14 +66,9 @@ void TestPageAllocationAlignment(v8::VirtualAddressSpace* space) {
 
   for (size_t i = 0; i < arraysize(alignments); i++) {
     size_t alignment = alignments[i] * space->allocation_granularity();
-    Address allocation =
-        space->AllocatePages(VirtualAddressSpace::kNoHint, size, alignment,
-#if defined(__CHERI_PURE_CAPABILITY__)
-                             PagePermissions::kReadWrite,
-                             PagePermissions::kReadWrite);
-#else   // !__CHERI_PURE_CAPABILITY__
-                             PagePermissions::kReadWrite);
-#endif  // !__CHERI_PURE_CAPABILITY__
+    Address allocation = space->AllocatePages(
+        VirtualAddressSpace::kNoHint, size, alignment,
+        PagePermissions::kReadWrite, PagePermissions::kReadWrite);
 
     ASSERT_NE(kNullAddress, allocation);
     EXPECT_TRUE(IsAligned(allocation, alignment));
@@ -101,12 +91,8 @@ void TestParentSpaceCannotAllocateInChildSpace(v8::VirtualAddressSpace* parent,
   for (int i = 0; i < 10; i++) {
     Address hint = child->RandomPageAddress();
     Address allocation = parent->AllocatePages(hint, chunksize, alignment,
-#if defined(__CHERI_PURE_CAPABILITY__)
                                                PagePermissions::kNoAccess,
                                                PagePermissions::kNoAccess);
-#else   // !__CHERI_PURE_CAPABILITY__
-                                               PagePermissions::kNoAccess);
-#endif  // !__CHERI_PURE_CAPABILITY__
     ASSERT_NE(kNullAddress, allocation);
     EXPECT_TRUE(allocation < start || allocation >= end);
 
@@ -230,6 +216,31 @@ TEST(VirtualAddressSpaceTest, TestSubspace) {
   TestSharedPageAllocation(subsubspace.get());
 }
 
+#if V8_OS_FREEBSD
+TEST(VirtualAddressSpaceTest, ReuseExecutableSubspacePages) {
+  VirtualAddressSpace rootspace;
+  const size_t size = rootspace.allocation_granularity();
+  constexpr auto max_permissions = PagePermissions::kReadWriteExecute;
+  auto subspace =
+      rootspace.AllocateSubspace(VirtualAddressSpace::kNoHint, size, size,
+                                 max_permissions, std::nullopt, std::nullopt);
+  ASSERT_TRUE(subspace);
+
+  const Address address =
+      subspace->AllocatePages(subspace->base(), size, size,
+                              PagePermissions::kReadWrite, max_permissions);
+  ASSERT_NE(kNullAddress, address);
+  *reinterpret_cast<uint8_t*>(address) = 0x5a;
+  subspace->FreePages(address, size);
+
+  const Address reused = subspace->AllocatePages(
+      address, size, size, PagePermissions::kReadExecute, max_permissions);
+  ASSERT_EQ(address, reused);
+  EXPECT_EQ(0, *reinterpret_cast<const uint8_t*>(reused));
+  subspace->FreePages(reused, size);
+}
+#endif
+
 TEST(VirtualAddressSpaceTest, TestEmulatedSubspace) {
   constexpr size_t kSubspaceSize = 32 * MB;
   // Size chosen so page allocation tests will obtain pages in both the mapped
@@ -247,25 +258,15 @@ TEST(VirtualAddressSpaceTest, TestEmulatedSubspace) {
     // Reserve the full size first at a random address, then free it again to
     // ensure that there's enough free space behind the final reservation.
     Address hint = rootspace.RandomPageAddress();
-    reservation = rootspace.AllocatePages(hint, kSubspaceSize,
-                                          rootspace.allocation_granularity(),
-#if defined(__CHERI_PURE_CAPABILITY__)
-                                          PagePermissions::kNoAccess,
-                                          PagePermissions::kNoAccess);
-#else   // !__CHERI_PURE_CAPABILITY__
-                                          PagePermissions::kNoAccess);
-#endif  // !__CHERI_PURE_CAPABILITY__
+    reservation = rootspace.AllocatePages(
+        hint, kSubspaceSize, rootspace.allocation_granularity(),
+        PagePermissions::kNoAccess, PagePermissions::kNoAccess);
     ASSERT_NE(kNullAddress, reservation);
     hint = reservation;
     rootspace.FreePages(reservation, kSubspaceSize);
-    reservation =
-        rootspace.AllocatePages(hint, kSubspaceMappedSize, subspace_alignment,
-#if defined(__CHERI_PURE_CAPABILITY__)
-                                PagePermissions::kNoAccess,
-                                PagePermissions::kNoAccess);
-#else   // !__CHERI_PURE_CAPABILITY__
-                                PagePermissions::kNoAccess);
-#endif  // !__CHERI_PURE_CAPABILITY__
+    reservation = rootspace.AllocatePages(
+        hint, kSubspaceMappedSize, subspace_alignment,
+        PagePermissions::kNoAccess, PagePermissions::kReadWrite);
     if (reservation == hint) {
       break;
     } else {
@@ -273,19 +274,20 @@ TEST(VirtualAddressSpaceTest, TestEmulatedSubspace) {
       reservation = kNullAddress;
     }
   }
-#ifdef __CHERI_PURE_CAPABILITY__
+#if defined(__CHERI_PURE_CAPABILITY__) || V8_OS_FREEBSD
   if (reservation == kNullAddress) {
     GTEST_SKIP() << "Allocation hints are not honoured on this platform.";
   }
 #else
   ASSERT_NE(kNullAddress, reservation);
-#endif  // __CHERI_PURE_CAPABILITY__
+#endif  // defined(__CHERI_PURE_CAPABILITY__) || V8_OS_FREEBSD
 
   EmulatedVirtualAddressSubspace subspace(&rootspace, reservation,
-                                          kSubspaceMappedSize, kSubspaceSize);
+                                          kSubspaceMappedSize, kSubspaceSize,
+                                          PagePermissions::kReadWrite);
   EXPECT_EQ(reservation, subspace.base());
   EXPECT_EQ(kSubspaceSize, subspace.size());
-  EXPECT_EQ(rootspace.max_page_permissions(), subspace.max_page_permissions());
+  EXPECT_EQ(PagePermissions::kReadWrite, subspace.max_page_permissions());
 
   TestRandomPageAddressGeneration(&subspace);
   TestBasicPageAllocation(&subspace);

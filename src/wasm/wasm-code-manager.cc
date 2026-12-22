@@ -2342,7 +2342,8 @@ void WasmCodeManager::Decommit(base::AddressRegion region) {
                                 region.size());
 #else
   if (V8_UNLIKELY(!allocator->DecommitPages(
-          reinterpret_cast<void*>(region.begin()), region.size()))) {
+          reinterpret_cast<void*>(region.begin()), region.size(),
+          PageAllocator::kReadWriteExecute))) {
     // Decommit can fail in near-OOM situations.
     auto oom_detail = base::FormattedString{} << "region size: "
                                               << region.size();

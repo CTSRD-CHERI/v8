@@ -348,11 +348,13 @@ bool OS::DiscardSystemPages(void* address, size_t size) {
 }
 
 // static
-bool OS::DecommitPages(void* address, size_t size) {
+bool OS::DecommitPages(void* address, size_t size,
+                       MemoryPermission max_access) {
   // We rely on DiscardSystemPages decommitting the pages immediately (via
   // ZX_VMO_OP_DECOMMIT) so that they are guaranteed to be zero-initialized
   // should they be accessed again later on.
-  return SetPermissions(address, size, MemoryPermission::kNoAccess) &&
+  return SetPermissions(address, size, MemoryPermission::kNoAccess,
+                        max_access) &&
          DiscardSystemPages(address, size);
 }
 
@@ -476,7 +478,8 @@ bool AddressSpaceReservation::Allocate(void* address, size_t size,
   return allocation != nullptr;
 }
 
-bool AddressSpaceReservation::Free(void* address, size_t size) {
+bool AddressSpaceReservation::Free(void* address, size_t size,
+                                   OS::MemoryPermission) {
   DCHECK(Contains(address, size));
   return UnmapVmo(*zx::unowned_vmar(vmar_), OS::AllocatePageSize(), address,
                   size);
@@ -494,7 +497,8 @@ bool AddressSpaceReservation::AllocateShared(void* address, size_t size,
                 OS::AllocatePageSize(), access);
 }
 
-bool AddressSpaceReservation::FreeShared(void* address, size_t size) {
+bool AddressSpaceReservation::FreeShared(void* address, size_t size,
+                                         OS::MemoryPermission) {
   DCHECK(Contains(address, size));
   return UnmapVmo(*zx::unowned_vmar(vmar_), OS::AllocatePageSize(), address,
                   size);
@@ -520,10 +524,12 @@ bool AddressSpaceReservation::DiscardSystemPages(void* address, size_t size) {
                                     OS::CommitPageSize(), address, size);
 }
 
-bool AddressSpaceReservation::DecommitPages(void* address, size_t size) {
+bool AddressSpaceReservation::DecommitPages(void* address, size_t size,
+                                            OS::MemoryPermission max_access) {
   DCHECK(Contains(address, size));
   // See comment in OS::DecommitPages.
-  return SetPermissions(address, size, OS::MemoryPermission::kNoAccess) &&
+  return SetPermissions(address, size, OS::MemoryPermission::kNoAccess,
+                        max_access) &&
          DiscardSystemPages(address, size);
 }
 

@@ -1141,7 +1141,7 @@ bool OS::DiscardSystemPages(void* address, size_t size) {
 }
 
 // static
-bool OS::DecommitPages(void* address, size_t size) {
+bool OS::DecommitPages(void* address, size_t size, MemoryPermission) {
   DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % CommitPageSize());
   DCHECK_EQ(0, size % CommitPageSize());
   // https://docs.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-virtualfree:
@@ -1428,7 +1428,8 @@ bool AddressSpaceReservation::Allocate(void* address, size_t size,
                        nullptr, 0);
 }
 
-bool AddressSpaceReservation::Free(void* address, size_t size) {
+bool AddressSpaceReservation::Free(void* address, size_t size,
+                                   OS::MemoryPermission) {
   DCHECK(Contains(address, size));
   return VirtualFree(address, size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
 }
@@ -1447,7 +1448,8 @@ bool AddressSpaceReservation::AllocateShared(void* address, size_t size,
                         size, MEM_REPLACE_PLACEHOLDER, protect, nullptr, 0);
 }
 
-bool AddressSpaceReservation::FreeShared(void* address, size_t size) {
+bool AddressSpaceReservation::FreeShared(void* address, size_t size,
+                                         OS::MemoryPermission) {
   DCHECK(Contains(address, size));
   CHECK(UnmapViewOfFile2);
 
@@ -1474,9 +1476,10 @@ bool AddressSpaceReservation::DiscardSystemPages(void* address, size_t size) {
   return OS::DiscardSystemPages(address, size);
 }
 
-bool AddressSpaceReservation::DecommitPages(void* address, size_t size) {
+bool AddressSpaceReservation::DecommitPages(void* address, size_t size,
+                                            OS::MemoryPermission max_access) {
   DCHECK(Contains(address, size));
-  return OS::DecommitPages(address, size);
+  return OS::DecommitPages(address, size, max_access);
 }
 
 // The following code loads functions defined in DbhHelp.h and TlHelp32.h

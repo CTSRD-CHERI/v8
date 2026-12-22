@@ -37,7 +37,8 @@ InitializeReservationAndAllocator() {
   std::unique_ptr<base::BoundedPageAllocator> bpa =
       std::make_unique<base::BoundedPageAllocator>(
           platform_allocator, reservation.address(), kReservationSize,
-          kPageSize, base::PageInitializationMode::kRecommitOnly,
+          kPageSize, PageAllocator::kReadWriteExecute,
+          base::PageInitializationMode::kRecommitOnly,
           base::PageFreeingMode::kDiscard);
   return std::make_pair(std::move(reservation), std::move(bpa));
 }

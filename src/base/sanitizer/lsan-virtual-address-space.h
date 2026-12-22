@@ -80,8 +80,9 @@ class V8_BASE_EXPORT LsanVirtualAddressSpace final
     return vas_->DiscardSystemPages(address, size);
   }
 
-  bool DecommitPages(Address address, size_t size) override {
-    return vas_->DecommitPages(address, size);
+  bool DecommitPages(Address address, size_t size,
+                     PagePermissions max_permissions) override {
+    return vas_->DecommitPages(address, size, max_permissions);
   }
 
  private:

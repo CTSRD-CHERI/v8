@@ -93,7 +93,8 @@ class V8_BASE_EXPORT VirtualAddressSpace : public VirtualAddressSpaceBase {
 
   bool DiscardSystemPages(Address address, size_t size) override;
 
-  bool DecommitPages(Address address, size_t size) override;
+  bool DecommitPages(Address address, size_t size,
+                     PagePermissions max_permissions) override;
 
  private:
   void FreeSubspace(VirtualAddressSubspace* subspace) override;
@@ -147,7 +148,8 @@ class V8_BASE_EXPORT VirtualAddressSubspace : public VirtualAddressSpaceBase {
 
   bool DiscardSystemPages(Address address, size_t size) override;
 
-  bool DecommitPages(Address address, size_t size) override;
+  bool DecommitPages(Address address, size_t size,
+                     PagePermissions max_permissions) override;
 
  private:
   // The VirtualAddressSpace class creates instances of this class when

@@ -175,7 +175,7 @@ void NormalPageMemoryPool::ReleasePooledPages(PageAllocator& page_allocator) {
     if (entry.is_decommitted) {
       continue;
     }
-    CHECK(page_allocator.DecommitPages(base, size));
+    CHECK(page_allocator.DecommitPages(base, size, PageAllocator::kReadWrite));
     entry.is_decommitted = true;
   }
 }

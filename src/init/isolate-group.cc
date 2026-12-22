@@ -166,6 +166,7 @@ void IsolateGroup::Initialize(bool process_wide, Sandbox* sandbox) {
   CHECK(sandbox->is_initialized());
   process_wide_ = process_wide;
   PtrComprCageReservationParams params;
+  params.max_access = PageAllocator::kReadWrite;
   Address base = sandbox->address_space()->AllocatePages(
     sandbox->base(), params.reservation_size, params.base_alignment,
     PagePermissions::kNoAccess);
@@ -190,7 +191,7 @@ void IsolateGroup::Initialize(bool process_wide, Sandbox* sandbox) {
   CHECK_EQ(read_only_reservation_start, cage_base);
   read_only_page_allocator_ = std::make_unique<v8::base::BoundedPageAllocator>(
       page_allocator_, reinterpret_cast<Address>(read_only_reservation_start),
-      kContiguousReadOnlyReservationSize, kRegularPageSize,
+      kContiguousReadOnlyReservationSize, kRegularPageSize, params.max_access,
       base::PageInitializationMode::kAllocatedPagesCanBeUninitialized,
       base::PageFreeingMode::kMakeInaccessible);
 #endif  // CONTIGUOUS_COMPRESSED_READ_ONLY_SPACE_BOOL
@@ -241,7 +242,7 @@ void IsolateGroup::Initialize(bool process_wide) {
   CHECK_EQ(read_only_reservation_start, cage_base);
   read_only_page_allocator_ = std::make_unique<v8::base::BoundedPageAllocator>(
       page_allocator_, reinterpret_cast<Address>(read_only_reservation_start),
-      kContiguousReadOnlyReservationSize, kRegularPageSize,
+      kContiguousReadOnlyReservationSize, kRegularPageSize, params.max_access,
       base::PageInitializationMode::kAllocatedPagesCanBeUninitialized,
       base::PageFreeingMode::kMakeInaccessible);
 #endif  // CONTIGUOUS_COMPRESSED_READ_ONLY_SPACE_BOOL
@@ -493,7 +494,8 @@ void SandboxedArrayBufferAllocator::LazyInitialize(Sandbox* sandbox) {
       size_t size_to_decommit =
           end_of_accessible_region_ - new_end_of_accessible_region;
       if (!sandbox_->address_space()->DecommitPages(
-              new_end_of_accessible_region, size_to_decommit)) {
+              new_end_of_accessible_region, size_to_decommit,
+              PagePermissions::kReadWrite)) {
         V8::FatalProcessOutOfMemory(nullptr, "SandboxedArrayBufferAllocator()");
       }
       end_of_accessible_region_ = new_end_of_accessible_region;

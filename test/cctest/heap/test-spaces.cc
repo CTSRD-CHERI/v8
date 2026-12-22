@@ -209,7 +209,8 @@ TEST(MutablePage) {
     base::BoundedPageAllocator code_page_allocator(
         page_allocator, code_range_reservation.address(),
         code_range_reservation.size(), MemoryChunk::GetAlignmentForAllocation(),
-        page_initialization_mode, page_freeing_mode);
+        PageAllocator::kReadWriteExecute, page_initialization_mode,
+        page_freeing_mode);
     base::BoundedPageAllocator* bounded_page_allocator = &code_page_allocator;
 #endif
 
@@ -624,13 +625,9 @@ class FailingPageAllocator : public v8::PageAllocator {
   void SetRandomMmapSeed(int64_t seed) override {}
   void* GetRandomMmapAddr() override { return nullptr; }
   void* AllocatePages(void* address, size_t length, size_t alignment,
-#if defined(__CHERI_PURE_CAPABILITY__)
                       Permission permission,
-                      Permission max_permission) override{
-#else
-                      Permission permission) override {
-#endif
-      return nullptr;
+                      Permission max_permission) override {
+    return nullptr;
   }
   bool FreePages(void* address, size_t length) override { return false; }
   bool ReleasePages(void* address, size_t length, size_t new_length) override {
@@ -644,7 +641,7 @@ class FailingPageAllocator : public v8::PageAllocator {
                      Permission max_permissions) override {
     return false;
   }
-  bool DecommitPages(void* address, size_t length) override { return false; }
+  bool DecommitPages(void*, size_t, Permission) override { return false; }
   bool SealPages(void* address, size_t length) override { return false; }
 };
 }  // namespace

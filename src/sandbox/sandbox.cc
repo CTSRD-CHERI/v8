@@ -315,12 +315,8 @@ bool Sandbox::InitializeAsPartiallyReservedSandbox(v8::VirtualAddressSpace* vas,
     hint = RoundDown(hint, kSandboxAlignment);
 
     reservation_base_ = vas->AllocatePages(
-#if defined(__CHERI_PURE_CAPABILITY__)
         hint, size_to_reserve, kSandboxAlignment, PagePermissions::kNoAccess,
         PagePermissions::kReadWrite);
-#else   // !__CHERI_PURE_CAPABILITY__
-        hint, size_to_reserve, kSandboxAlignment, PagePermissions::kNoAccess);
-#endif  // !__CHERI_PURE_CAPABILITY__
 
     if (!reservation_base_) return false;
 
@@ -341,7 +337,8 @@ bool Sandbox::InitializeAsPartiallyReservedSandbox(v8::VirtualAddressSpace* vas,
   reservation_size_ = size_to_reserve;
   initialized_ = true;
   address_space_ = std::make_unique<base::EmulatedVirtualAddressSubspace>(
-      vas, reservation_base_, reservation_size_, size_);
+      vas, reservation_base_, reservation_size_, size_,
+      PagePermissions::kReadWrite);
   sandbox_page_allocator_ =
       std::make_unique<base::VirtualAddressSpacePageAllocator>(
           address_space_.get());

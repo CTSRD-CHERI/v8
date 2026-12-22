@@ -6316,7 +6316,7 @@ bool Isolate::Init(SnapshotData* startup_snapshot_data,
   // Protect the payload of wasm null.
   if (!page_allocator()->DecommitPages(
           reinterpret_cast<void*>(factory()->wasm_null()->payload()),
-          WasmNull::kPayloadSize)) {
+          WasmNull::kPayloadSize, PageAllocator::kRead)) {
     V8::FatalProcessOutOfMemory(this, "decommitting WasmNull payload");
   }
   if (v8_flags.unmap_holes) {
@@ -6324,7 +6324,7 @@ bool Isolate::Init(SnapshotData* startup_snapshot_data,
 #define UNMAP_HOLE(CamelName, snake_name, _)                                  \
   if (!page_allocator()->DecommitPages(                                       \
           reinterpret_cast<void*>(&factory()->snake_name()->payload_),        \
-          Hole::kPayloadSize)) {                                              \
+          Hole::kPayloadSize, PageAllocator::kRead)) {                        \
     V8::FatalProcessOutOfMemory(this, "decommitting " #CamelName " payload"); \
   }
 

@@ -12,10 +12,10 @@ namespace base {
 
 EmulatedVirtualAddressSubspace::EmulatedVirtualAddressSubspace(
     VirtualAddressSpace* parent_space, Address base, size_t mapped_size,
-    size_t total_size)
+    size_t total_size, PagePermissions max_page_permissions)
     : VirtualAddressSpace(parent_space->page_size(),
                           parent_space->allocation_granularity(), base,
-                          total_size, parent_space->max_page_permissions()),
+                          total_size, max_page_permissions),
       mapped_size_(mapped_size),
       parent_space_(parent_space),
       region_allocator_(base, mapped_size, parent_space_->page_size()) {
@@ -46,6 +46,8 @@ Address EmulatedVirtualAddressSubspace::RandomPageAddress() {
 Address EmulatedVirtualAddressSubspace::AllocatePages(
     Address hint, size_t size, size_t alignment, PagePermissions permissions,
     PagePermissions max_permissions) {
+  DCHECK(IsSubset(permissions, max_page_permissions()));
+  DCHECK(IsSubset(max_permissions, max_page_permissions()));
   if (hint == kNoHint || MappedRegionContains(hint, size)) {
     MutexGuard guard(&mutex_);
 
@@ -54,7 +56,7 @@ Address EmulatedVirtualAddressSubspace::AllocatePages(
     if (address != RegionAllocator::kAllocationFailure) {
       // Success. Only need to adjust the page permissions.
       if (parent_space_->SetPagePermissions(address, size, permissions,
-                                            max_permissions)) {
+                                            max_page_permissions())) {
         return address;
       }
       // Probably ran out of memory, but still try to allocate in the unmapped
@@ -81,7 +83,7 @@ Address EmulatedVirtualAddressSubspace::AllocatePages(
     hint = RoundDown(hint, alignment);
 
     const Address result = parent_space_->AllocatePages(
-        hint, size, alignment, permissions, max_permissions);
+        hint, size, alignment, permissions, max_page_permissions());
     if (UnmappedRegionContains(result, size)) {
       return result;
     } else if (result) {
@@ -99,7 +101,7 @@ void EmulatedVirtualAddressSubspace::FreePages(Address address, size_t size) {
   if (MappedRegionContains(address, size)) {
     MutexGuard guard(&mutex_);
     CHECK_EQ(size, region_allocator_.FreeRegion(address));
-    CHECK(parent_space_->DecommitPages(address, size));
+    CHECK(parent_space_->DecommitPages(address, size, max_page_permissions()));
   } else {
     DCHECK(UnmappedRegionContains(address, size));
     parent_space_->FreePages(address, size);
@@ -144,8 +146,10 @@ bool EmulatedVirtualAddressSubspace::SetPagePermissions(
     Address address, size_t size, PagePermissions permissions,
     PagePermissions max_permissions) {
   DCHECK(Contains(address, size));
+  DCHECK(IsSubset(permissions, max_page_permissions()));
+  DCHECK(IsSubset(max_permissions, max_page_permissions()));
   return parent_space_->SetPagePermissions(address, size, permissions,
-                                           max_permissions);
+                                           max_page_permissions());
 }
 
 bool EmulatedVirtualAddressSubspace::AllocateGuardRegion(Address address,
@@ -187,8 +191,10 @@ bool EmulatedVirtualAddressSubspace::RecommitPages(
     Address address, size_t size, PagePermissions permissions,
     PagePermissions max_permissions) {
   DCHECK(Contains(address, size));
+  DCHECK(IsSubset(permissions, max_page_permissions()));
+  DCHECK(IsSubset(max_permissions, max_page_permissions()));
   return parent_space_->RecommitPages(address, size, permissions,
-                                      max_permissions);
+                                      max_page_permissions());
 }
 
 bool EmulatedVirtualAddressSubspace::DiscardSystemPages(Address address,
@@ -197,10 +203,11 @@ bool EmulatedVirtualAddressSubspace::DiscardSystemPages(Address address,
   return parent_space_->DiscardSystemPages(address, size);
 }
 
-bool EmulatedVirtualAddressSubspace::DecommitPages(Address address,
-                                                   size_t size) {
+bool EmulatedVirtualAddressSubspace::DecommitPages(
+    Address address, size_t size, PagePermissions max_permissions) {
   DCHECK(Contains(address, size));
-  return parent_space_->DecommitPages(address, size);
+  DCHECK(IsSubset(max_permissions, max_page_permissions()));
+  return parent_space_->DecommitPages(address, size, max_page_permissions());
 }
 
 }  // namespace base

@@ -701,9 +701,11 @@ class PageAllocator {
    * range stays reserved and can be accessed again later by changing its
    * permissions. However, in that case the memory content is guaranteed to be
    * zero-initialized again. The memory must have been previously allocated by a
-   * call to AllocatePages. Returns true on success, false otherwise.
+   * call to AllocatePages. Pass the allocation's maximum permissions so the
+   * platform can preserve them. Returns true on success, false otherwise.
    */
-  virtual bool DecommitPages(void* address, size_t size) = 0;
+  virtual bool DecommitPages(void* address, size_t size,
+                             Permission max_permissions) = 0;
 
   /**
    * Block any modifications to the given mapping such as changing permissions
@@ -1163,10 +1165,11 @@ class VirtualAddressSpace {
    * zero-initialized again. The memory must have been previously allocated by a
    * call to AllocatePages.
    *
+   * \param max_permissions The allocation's maximum permissions.
    * \returns true on success, false otherwise.
    */
-  virtual V8_WARN_UNUSED_RESULT bool DecommitPages(Address address,
-                                                   size_t size) = 0;
+  virtual V8_WARN_UNUSED_RESULT bool DecommitPages(
+      Address address, size_t size, PagePermissions max_permissions) = 0;
 
  private:
   const size_t page_size_;

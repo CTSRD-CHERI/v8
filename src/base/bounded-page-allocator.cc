@@ -9,12 +9,14 @@ namespace base {
 
 BoundedPageAllocator::BoundedPageAllocator(
     v8::PageAllocator* page_allocator, Address start, size_t size,
-    size_t allocate_page_size, PageInitializationMode page_initialization_mode,
+    size_t allocate_page_size, Permission reservation_max_access,
+    PageInitializationMode page_initialization_mode,
     PageFreeingMode page_freeing_mode)
     : allocate_page_size_(allocate_page_size),
       commit_page_size_(page_allocator->CommitPageSize()),
       page_allocator_(page_allocator),
       region_allocator_(start, size, allocate_page_size_),
+      reservation_max_access_(reservation_max_access),
       page_initialization_mode_(page_initialization_mode),
       page_freeing_mode_(page_freeing_mode) {
   DCHECK_NOT_NULL(page_allocator);
@@ -215,7 +217,8 @@ bool BoundedPageAllocator::FreePages(void* raw_address, size_t size) {
     DCHECK_NE(page_freeing_mode_, PageFreeingMode::kDiscard);
     // When we are required to return zero-initialized pages, we decommit the
     // pages here, which will cause any wired pages to be removed by the OS.
-    success = page_allocator_->DecommitPages(raw_address, size);
+    success = page_allocator_->DecommitPages(raw_address, size,
+                                             reservation_max_access_);
   } else {
     switch (page_freeing_mode_) {
       case PageFreeingMode::kMakeInaccessible:
@@ -272,7 +275,8 @@ bool BoundedPageAllocator::ReleasePages(void* raw_address, size_t size,
       PageInitializationMode::kAllocatedPagesMustBeZeroInitialized) {
     DCHECK_NE(page_freeing_mode_, PageFreeingMode::kDiscard);
     // See comment in FreePages().
-    return (page_allocator_->DecommitPages(free_address, free_size));
+    return page_allocator_->DecommitPages(free_address, free_size,
+                                          reservation_max_access_);
   }
   if (page_freeing_mode_ == PageFreeingMode::kMakeInaccessible) {
     DCHECK_EQ(page_initialization_mode_,
@@ -317,8 +321,9 @@ bool BoundedPageAllocator::DiscardSystemPages(void* address, size_t size) {
   return page_allocator_->DiscardSystemPages(address, size);
 }
 
-bool BoundedPageAllocator::DecommitPages(void* address, size_t size) {
-  return page_allocator_->DecommitPages(address, size);
+bool BoundedPageAllocator::DecommitPages(void* address, size_t size,
+                                         Permission max_access) {
+  return page_allocator_->DecommitPages(address, size, max_access);
 }
 
 bool BoundedPageAllocator::SealPages(void* address, size_t size) {

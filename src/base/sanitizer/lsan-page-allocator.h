@@ -66,8 +66,9 @@ class V8_BASE_EXPORT LsanPageAllocator : public v8::PageAllocator {
     return page_allocator_->DiscardSystemPages(address, size);
   }
 
-  bool DecommitPages(void* address, size_t size) override {
-    return page_allocator_->DecommitPages(address, size);
+  bool DecommitPages(void* address, size_t size,
+                     PageAllocator::Permission max_access) override {
+    return page_allocator_->DecommitPages(address, size, max_access);
   }
 
  private:

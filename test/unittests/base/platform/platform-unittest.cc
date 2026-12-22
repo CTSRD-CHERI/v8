@@ -22,6 +22,10 @@
 #include <windows.h>
 #endif
 
+#if V8_OS_FREEBSD
+#include "src/base/page-allocator.h"
+#endif
+
 namespace v8 {
 namespace base {
 
@@ -63,14 +67,9 @@ TEST(OS, RemapPages) {
     const void* data = static_cast<const void*>(kArray);
 
     // Target mapping.
-    void* remapped_data =
-        OS::Allocate(nullptr, size, base::OS::AllocatePageSize(),
-#if defined(__CHERI_PURE_CAPABILITY__)
-                     OS::MemoryPermission::kReadWrite,
-                     OS::MemoryPermission::kReadWrite);
-#else   // !__CHERI_PURE_CAPABILITY__
-                     OS::MemoryPermission::kReadWrite);
-#endif  // !__CHERI_PURE_CAPABILITY__
+    void* remapped_data = OS::Allocate(
+        nullptr, size, base::OS::AllocatePageSize(),
+        OS::MemoryPermission::kReadWrite, OS::MemoryPermission::kReadWrite);
     ASSERT_TRUE(remapped_data);
 
     EXPECT_TRUE(OS::RemapPages(data, size, remapped_data,
@@ -80,6 +79,30 @@ TEST(OS, RemapPages) {
     OS::Free(remapped_data, size);
   }
 }
+
+#if V8_OS_FREEBSD
+TEST(OS, DecommitPreservesExecutablePagePermissions) {
+  PageAllocator allocator;
+  using Permission = PageAllocator::Permission;
+  const size_t size = allocator.AllocatePageSize();
+  constexpr Permission max_access = Permission::kReadWriteExecute;
+  auto* memory = static_cast<uint8_t*>(allocator.AllocatePages(
+      nullptr, size, size, Permission::kReadWrite, max_access));
+  ASSERT_NE(nullptr, memory);
+  memory[0] = 0x5a;
+  memory[size - 1] = 0xa5;
+
+  EXPECT_TRUE(allocator.DecommitPages(memory, size, max_access));
+  const bool restored = allocator.SetPermissions(
+      memory, size, Permission::kReadExecute, max_access);
+  EXPECT_TRUE(restored);
+  if (restored) {
+    EXPECT_EQ(0, memory[0]);
+    EXPECT_EQ(0, memory[size - 1]);
+  }
+  EXPECT_TRUE(allocator.FreePages(memory, size));
+}
+#endif
 
 #ifdef V8_TARGET_OS_LINUX
 TEST(OS, ParseProcMaps) {

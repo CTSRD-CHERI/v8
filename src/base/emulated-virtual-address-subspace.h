@@ -34,10 +34,12 @@ class V8_BASE_EXPORT EmulatedVirtualAddressSubspace final
   // Construct an emulated virtual address subspace of the specified total size,
   // potentially backed by a page allocation from the parent space. The newly
   // created instance takes ownership of the page allocation (if any) and frees
-  // it during destruction.
+  // it during destruction. Private allocations share the backing allocation's
+  // maximum page permissions.
   EmulatedVirtualAddressSubspace(v8::VirtualAddressSpace* parent_space,
                                  Address base, size_t mapped_size,
-                                 size_t total_size);
+                                 size_t total_size,
+                                 PagePermissions max_page_permissions);
 
   ~EmulatedVirtualAddressSubspace() override;
 
@@ -83,7 +85,8 @@ class V8_BASE_EXPORT EmulatedVirtualAddressSubspace final
 
   bool DiscardSystemPages(Address address, size_t size) override;
 
-  bool DecommitPages(Address address, size_t size) override;
+  bool DecommitPages(Address address, size_t size,
+                     PagePermissions max_permissions) override;
 
  private:
   size_t mapped_size() const { return mapped_size_; }

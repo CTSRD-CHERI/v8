@@ -53,7 +53,8 @@ class V8_BASE_EXPORT PageAllocator
 
   bool DiscardSystemPages(void* address, size_t size) override;
 
-  bool DecommitPages(void* address, size_t size) override;
+  bool DecommitPages(void* address, size_t size,
+                     Permission max_access) override;
 
   bool SealPages(void* address, size_t size) override;
 

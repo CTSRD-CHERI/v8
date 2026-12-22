@@ -76,6 +76,7 @@ class V8_BASE_EXPORT BoundedPageAllocator : public v8::PageAllocator {
 
   BoundedPageAllocator(v8::PageAllocator* page_allocator, Address start,
                        size_t size, size_t allocate_page_size,
+                       Permission reservation_max_access,
                        PageInitializationMode page_initialization_mode,
                        PageFreeingMode page_freeing_mode);
   BoundedPageAllocator(const BoundedPageAllocator&) = delete;
@@ -133,7 +134,8 @@ class V8_BASE_EXPORT BoundedPageAllocator : public v8::PageAllocator {
 
   bool DiscardSystemPages(void* address, size_t size) override;
 
-  bool DecommitPages(void* address, size_t size) override;
+  bool DecommitPages(void* address, size_t size,
+                     Permission max_access) override;
 
   bool SealPages(void* address, size_t size) override;
 
@@ -149,6 +151,7 @@ class V8_BASE_EXPORT BoundedPageAllocator : public v8::PageAllocator {
   const size_t commit_page_size_;
   v8::PageAllocator* const page_allocator_;
   v8::base::RegionAllocator region_allocator_;
+  const Permission reservation_max_access_;
   const PageInitializationMode page_initialization_mode_;
   const PageFreeingMode page_freeing_mode_;
   AllocationStatus allocation_status_ = AllocationStatus::kSuccess;

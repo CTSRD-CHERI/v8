@@ -215,7 +215,7 @@ TEST_F(AllocationTest, ResizeMemory) {
 
   base::BoundedPageAllocator bpa(
       page_allocator, reservation.address(), kReservationSize,
-      NormalPage::kPageSize,
+      NormalPage::kPageSize, PageAllocator::kReadWriteExecute,
       base::PageInitializationMode::kAllocatedPagesMustBeZeroInitialized,
       base::PageFreeingMode::kMakeInaccessible);
 
