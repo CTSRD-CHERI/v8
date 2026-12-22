@@ -4729,9 +4729,8 @@ void ExtendPropertiesBackingStore::GenerateCode(MaglevAssembler* masm,
               result_reg.code() == old_property_array.code()
           ? ToCapabilityRegister(temps.Acquire())
           : result_reg;
-  // scratch holds tagged values (property array elements), so it must be a
-  // capability register.
-  Register scratch = ToCapabilityRegister(temps.Acquire());
+  Register size_in_bytes = temps.Acquire();
+  Register scratch = ToCapabilityRegister(size_in_bytes);
   DCHECK(!AreAliased(object, old_property_array, new_property_array, scratch));
 
   int new_length = old_length_ + JSObject::kFieldsAdded;
@@ -4746,7 +4745,6 @@ void ExtendPropertiesBackingStore::GenerateCode(MaglevAssembler* masm,
     snapshot.live_tagged_registers.set(object);
     snapshot.live_tagged_registers.set(old_property_array);
 
-    Register size_in_bytes = scratch.X();
     __ Move(size_in_bytes, PropertyArray::SizeFor(new_length));
     __ Allocate(snapshot, new_property_array, size_in_bytes,
                 AllocationType::kYoung);
@@ -4775,7 +4773,7 @@ void ExtendPropertiesBackingStore::GenerateCode(MaglevAssembler* masm,
   }
 
   // Initialize new properties to undefined.
-  __ LoadRoot(ToCapabilityRegister(scratch), RootIndex::kUndefinedValue);
+  __ LoadRoot(scratch, RootIndex::kUndefinedValue);
   for (int i = 0; i < JSObject::kFieldsAdded; ++i) {
     __ StoreTaggedFieldNoWriteBarrier(
         new_property_array, PropertyArray::OffsetOfElementAt(old_length_ + i),
@@ -7501,7 +7499,7 @@ namespace {
 void AttemptOnStackReplacement(MaglevAssembler* masm,
                                ZoneLabelRef no_code_for_osr,
                                TryOnStackReplacement* node, Register scratch0,
-                               Register scratch1, int32_t loop_depth,
+                               Register osr_state, int32_t loop_depth,
                                FeedbackSlot feedback_slot,
                                BytecodeOffset osr_offset) {
   // Two cases may cause us to attempt OSR, in the following order:
@@ -7514,6 +7512,7 @@ void AttemptOnStackReplacement(MaglevAssembler* masm,
   //
   // See also: InterpreterAssembler::OnStackReplacement.
 
+  Register scratch1 = ToCapabilityRegister(osr_state);
   __ AssertFeedbackVector(scratch0, scratch1);
 
   // Case 1).
@@ -7524,7 +7523,6 @@ void AttemptOnStackReplacement(MaglevAssembler* masm,
 
   // Case 2).
   {
-    const Register osr_state = scratch1.X();
     __ LoadByte(osr_state,
                 FieldMemOperand(scratch0, FeedbackVector::kOsrStateOffset));
     __ DecodeField<FeedbackVector::OsrUrgencyBits>(osr_state);
@@ -7589,9 +7587,8 @@ void TryOnStackReplacement::GenerateCode(MaglevAssembler* masm,
                                          const ProcessingState& state) {
   MaglevAssembler::TemporaryRegisterScope temps(masm);
   Register scratch0 = ToCapabilityRegister(temps.Acquire());
-  Register scratch1 = ToCapabilityRegister(temps.Acquire());
-
-  const Register osr_state = scratch1.X();
+  const Register osr_state = temps.Acquire();
+  Register scratch1 = ToCapabilityRegister(osr_state);
   __ Move(scratch0, unit_->feedback().object());
   __ AssertFeedbackVector(scratch0, scratch1);
   __ LoadByte(osr_state,
@@ -7615,7 +7612,7 @@ void TryOnStackReplacement::GenerateCode(MaglevAssembler* masm,
   __ CompareInt32AndJumpIf(
       osr_state, loop_depth_, kUnsignedGreaterThan,
       __ MakeDeferredCode(AttemptOnStackReplacement, no_code_for_osr, this,
-                          scratch0, scratch1, loop_depth_, feedback_slot_,
+                          scratch0, osr_state, loop_depth_, feedback_slot_,
                           osr_offset_));
   __ bind(*no_code_for_osr);
 }

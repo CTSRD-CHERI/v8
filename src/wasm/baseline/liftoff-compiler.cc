@@ -6952,7 +6952,11 @@ class LiftoffCompiler {
 
   Register CachedInstanceDataOrNone() {
     Register cached = __ cache_state()->cached_instance_data;
+#if V8_TARGET_ARCH_ARM64
     return cached.IsNone() ? cached : cached.C();
+#else
+    return cached;
+#endif
   }
 
   // Pop a VarState and if needed transform it to an intptr.
@@ -10772,9 +10776,11 @@ class LiftoffCompiler {
     if (V8_UNLIKELY(instance == no_reg)) {
       instance = LoadInstanceIntoRegister_Slow(pinned, fallback);
     }
-    if (V8_TARGET_CHERI_BOOL && instance.IsRegister()) {
+#if V8_TARGET_CHERI
+    if (instance.IsRegister()) {
       instance = instance.C();
     }
+#endif
     return instance;
   }
 
