@@ -112,8 +112,13 @@
   'test-strings/StringOOM*': [PASS, ['mode == debug', SKIP]],
 
   # Tests that need to run sequentially (e.g. due to memory consumption).
-  'test-allocation/AccountingAllocatorOOM': [PASS, HEAVY],
-  'test-allocation/MallocedOperatorNewOOM': [PASS, HEAVY],
+  # FreeBSD can accept these allocations and run the host out of swap.
+  'test-allocation/AccountingAllocatorOOM': [PASS, HEAVY,
+      ['system == "freebsd"', SKIP]],
+  'test-allocation/MallocedOperatorNewOOM': [PASS, HEAVY,
+      ['system == "freebsd"', SKIP]],
+  'test-allocation/AlignedAllocOOM': [PASS, HEAVY,
+      ['system == "freebsd"', SKIP]],
   'test-api/NewStringRangeError': [PASS, HEAVY],
   'test-jump-table-assembler/JumpTablePatchingStress': [PASS, HEAVY],
   'test-lockers/LockerUnlocker': [PASS, HEAVY],
