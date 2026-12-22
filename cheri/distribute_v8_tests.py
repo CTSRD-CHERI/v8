@@ -636,6 +636,8 @@ def run_tests_on_machine(
     remote_cmd = f"""
 set -e
 cd "{shlex.quote(remote_v8_root)}"
+# Some test262 Date tests assume UTC.
+export TZ=UTC
 xargs -n {batch_size} tools/run-tests.py -p verbose -t {test_timeout} \
   --variants={variants} --exit-after-n-failures=0 \
   --outdir="{shlex.quote(build_dir)}"
